@@ -203,6 +203,13 @@ static void handle_tx_msg(struct virtio_device *dev, uint16_t desc_head, bool *n
         goto fail;
     }
 
+    uint64_t payload_len = virtio_desc_chain_payload_len(vq, desc_head);
+    if (payload_len <= sizeof(struct virtio_net_hdr_mrg_rxbuf)
+        || payload_len > sizeof(struct virtio_net_hdr_mrg_rxbuf) + NET_BUFFER_SIZE) {
+        goto fail;
+    }
+    uint64_t packet_len = payload_len - sizeof(struct virtio_net_hdr_mrg_rxbuf);
+
     net_buff_desc_t sddf_buffer;
     int error;
     if (state->have_tx_buffer) {
@@ -216,9 +223,6 @@ static void handle_tx_msg(struct virtio_device *dev, uint16_t desc_head, bool *n
     }
 
     char *dest_buf = state->tx_data + sddf_buffer.io_or_offset;
-
-    uint64_t payload_len = virtio_desc_chain_payload_len(vq, desc_head);
-    uint64_t packet_len = payload_len - sizeof(struct virtio_net_hdr_mrg_rxbuf);
 
     /*
      * read_off = sizeof(struct virtio_net_hdr_mrg_rxbuf)
