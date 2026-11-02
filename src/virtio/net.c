@@ -338,6 +338,7 @@ void virtio_net_handle_rx(struct virtio_net_device *state)
     net_buff_desc_t sddf_buffer;
     bool reprocess = true;
     bool respond_to_guest = false;
+    bool notify_rx_server = false;
 
     while (reprocess) {
         while (net_dequeue_active(&state->rx, &sddf_buffer) != -1) {
@@ -349,6 +350,7 @@ void virtio_net_handle_rx(struct virtio_net_device *state)
 
             sddf_buffer.len = 0;
             net_enqueue_free(&state->rx, sddf_buffer);
+            notify_rx_server = true;
         }
 
         net_request_signal_active(&state->rx);
@@ -358,6 +360,11 @@ void virtio_net_handle_rx(struct virtio_net_device *state)
             net_cancel_signal_active(&state->rx);
             reprocess = true;
         }
+    }
+
+    if (notify_rx_server && net_require_signal_free(&state->rx)) {
+        net_cancel_signal_free(&state->rx);
+        microkit_notify(state->rx_ch);
     }
 
     if (respond_to_guest) {
