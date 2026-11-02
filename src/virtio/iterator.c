@@ -16,6 +16,10 @@ bool virtio_desc_chain_iterator_new(virtio_queue_handler_t *vq_handler, uint16_t
     struct virtq *virtq = &vq_handler->virtq;
     struct virtq_desc *desc_ring = virtio_get_desc_ring(virtq);
 
+    if (!desc_ring) {
+        LOG_VMM_ERR("invalid descriptor ring GPA\n");
+        return false;
+    }
     if (desc_head >= virtq->num) {
         LOG_VMM_ERR("descriptor head %u is out of bound %u.\n", desc_head, virtq->num);
         return false;
@@ -26,6 +30,7 @@ bool virtio_desc_chain_iterator_new(virtio_queue_handler_t *vq_handler, uint16_t
     }
 
     ret->vq_handler = vq_handler;
+    ret->desc_ring = desc_ring;
     ret->curr_desc = desc_head;
     ret->terminated = false;
     ret->steps = 0;
@@ -56,7 +61,7 @@ virtio_desc_chain_iterator_status_t virtio_desc_chain_iterator_next(virtio_desc_
     }
 
     struct virtq *virtq = &iter->vq_handler->virtq;
-    struct virtq_desc *desc_ring = virtio_get_desc_ring(virtq);
+    struct virtq_desc *desc_ring = iter->desc_ring;
 
     if (iter->in_indrect) {
         if (!desc_ring[iter->curr_desc].len) {

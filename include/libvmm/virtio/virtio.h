@@ -116,6 +116,13 @@ struct virtq_desc *virtio_get_desc_ring(struct virtq *virtq);
 struct virtq_avail *virtio_get_avail_ring(struct virtq *virtq);
 struct virtq_used *virtio_get_used_ring(struct virtq *virtq);
 
+/* Validate guest writes to the selected queue's size and ready state. */
+bool virtio_virtq_set_size(virtio_device_t *dev, uint32_t size);
+bool virtio_virtq_set_ready(virtio_device_t *dev, uint32_t ready);
+
+/* Validate the queue index supplied by a guest notification before dispatch. */
+bool virtio_virtq_notify(virtio_device_t *dev, uint32_t queue);
+
 /*
  * Given a descriptor head, walk the descriptor chain and compute the sum of the
  * length of all the desciptor chain's buffers

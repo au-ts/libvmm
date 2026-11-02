@@ -109,11 +109,17 @@ static bool virtio_pci_common_reg_read(virtio_device_t *dev, size_t offset, uint
         *data = dev->regs.queue_sel;
         break;
     case VIRTIO_PCI_COMMON_Q_SIZE:
-        *data = VIRTIO_DEFAULT_QUEUE_SIZE;
-        dev->vqs[dev->regs.queue_sel].virtq.num = VIRTIO_PCI_QUEUE_SIZE;
+        if (dev->regs.queue_sel >= dev->num_vqs) {
+            *data = 0;
+            break;
+        }
+        if (!dev->vqs[dev->regs.queue_sel].virtq.num) {
+            dev->vqs[dev->regs.queue_sel].virtq.num = VIRTIO_PCI_QUEUE_SIZE;
+        }
+        *data = dev->vqs[dev->regs.queue_sel].virtq.num;
         break;
     case VIRTIO_PCI_COMMON_Q_ENABLE:
-        *data = dev->vqs[dev->regs.queue_sel].ready;
+        *data = dev->regs.queue_sel < dev->num_vqs && dev->vqs[dev->regs.queue_sel].ready;
         break;
     case VIRTIO_PCI_COMMON_Q_NOTIF_OFF:
         /* virtIO spec 1.2:
@@ -152,21 +158,10 @@ static bool virtio_pci_common_reg_write(virtio_device_t *dev, size_t offset, uin
         dev->regs.queue_sel = data;
         break;
     case VIRTIO_PCI_COMMON_Q_SIZE:
-        if (dev->regs.queue_sel < dev->num_vqs) {
-            struct virtq *virtq = get_current_virtq_by_handler(dev);
-            virtq->num = (unsigned int)data;
-        } else {
-            LOG_VIRTIO_PCI_ERR("invalid virtq index 0x%x (number of virtqs is 0x%lx) "
-                               "given when accessing VIRTIO_PCI_COMMON_Q_SIZE\n",
-                               dev->regs.queue_sel, dev->num_vqs);
-            success = false;
-        }
+        success = virtio_virtq_set_size(dev, data);
         break;
     case VIRTIO_PCI_COMMON_Q_ENABLE:
-        if (data == 0x1) {
-            dev->vqs[dev->regs.queue_sel].ready = true;
-            // the virtq is already in ram so we don't need to do any initiation
-        }
+        success = virtio_virtq_set_ready(dev, data);
         break;
     case VIRTIO_PCI_COMMON_Q_DESC_LO:
         if (dev->regs.queue_sel < dev->num_vqs) {
@@ -277,9 +272,7 @@ static bool virtio_pci_device_reg_write(virtio_device_t *dev, size_t offset, uin
 
 static bool virtio_pci_notify_reg_write(virtio_device_t *dev, size_t offset, uint32_t data)
 {
-    dev->regs.queue_notify = data;
-    dev->regs.queue_sel = data;
-    return dev->funs->queue_notify(dev);
+    return virtio_virtq_notify(dev, data);
 }
 
 bool virtio_pci_bar_fault_handle(pci_dev_handle_t pci_dev_handle, uint64_t bar_offset, bool is_read,

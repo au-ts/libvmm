@@ -15,6 +15,7 @@
 
 typedef struct virtio_desc_chain_iterator {
     virtio_queue_handler_t *vq_handler;
+    struct virtq_desc *desc_ring;
     uint16_t curr_desc;
     size_t steps;
     bool in_indrect;

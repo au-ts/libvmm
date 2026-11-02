@@ -224,6 +224,10 @@ struct virtio_net_device {
     microkit_channel tx_ch;
     microkit_channel rx_ch;
 
+    /* Retain a Tx buffer after a failed guest copy; the peer alone produces
+     * entries on the sDDF Tx free queue. */
+    net_buff_desc_t tx_buffer;
+    bool have_tx_buffer;
     bool dev_csum_offload;
 };
 

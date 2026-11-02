@@ -153,7 +153,7 @@ static bool virtio_console_handle_tx(struct virtio_device *dev)
             LOG_CONSOLE_ERR(
                 "payload length 0x%lx bytes of desciptor %u is larger than serial TX queue capacity of 0x%x bytes\n",
                 payload_len, desc_head, console->txq->capacity);
-            assert(false);
+            return false;
         }
 
         uint32_t serial_txq_free_len = serial_queue_free(console->txq);
@@ -181,7 +181,9 @@ static bool virtio_console_handle_tx(struct virtio_device *dev)
         /* Copy data until no more to copy or until the queue wraps around */
         char *serial_txq_dest = (char *)(console->txq->data_region + (local_tail % console->txq->capacity));
         uint32_t copy_len = MIN(payload_len, serial_txq_contiguous_free_len);
-        assert(virtio_read_data_from_desc_chain(vq, desc_head, copy_len, bytes_copied, serial_txq_dest));
+        if (!virtio_read_data_from_desc_chain(vq, desc_head, copy_len, bytes_copied, serial_txq_dest)) {
+            return false;
+        }
         bytes_copied += copy_len;
 
         if (copy_twice) {
@@ -189,7 +191,9 @@ static bool virtio_console_handle_tx(struct virtio_device *dev)
             serial_txq_dest = (char *)(console->txq->data_region
                                        + ((local_tail + bytes_copied) % console->txq->capacity));
             copy_len = payload_len - bytes_copied;
-            assert(virtio_read_data_from_desc_chain(vq, desc_head, copy_len, bytes_copied, serial_txq_dest));
+            if (!virtio_read_data_from_desc_chain(vq, desc_head, copy_len, bytes_copied, serial_txq_dest)) {
+                return false;
+            }
             bytes_copied += copy_len;
         }
 
@@ -250,7 +254,9 @@ static bool virtio_console_handle_rx(struct virtio_console_device *console)
         uint32_t bytes_written = 0;
         char c;
         while (bytes_written < payload_len && serial_dequeue(console->rxq, &c) == 0) {
-            assert(virtio_write_data_to_desc_chain(vq, desc_head, 1, bytes_written, &c));
+            if (!virtio_write_data_to_desc_chain(vq, desc_head, 1, bytes_written, &c)) {
+                return false;
+            }
             bytes_written++;
         }
 

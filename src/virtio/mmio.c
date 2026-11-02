@@ -106,7 +106,7 @@ static bool handle_virtio_mmio_reg_read(virtio_device_t *dev, size_t vcpu_id, si
         success = dev->funs->get_device_features(dev, &reg);
         break;
     case REG_RANGE(REG_VIRTIO_MMIO_QUEUE_NUM_MAX, REG_VIRTIO_MMIO_QUEUE_NUM):
-        reg = VIRTIO_DEFAULT_QUEUE_SIZE;
+        reg = dev->regs.queue_sel < dev->num_vqs ? VIRTIO_DEFAULT_QUEUE_SIZE : 0;
         break;
     case REG_RANGE(REG_VIRTIO_MMIO_QUEUE_READY, REG_VIRTIO_MMIO_QUEUE_NOTIFY):
         if (dev->regs.queue_sel < dev->num_vqs) {
@@ -171,27 +171,14 @@ static bool handle_virtio_mmio_reg_write(virtio_device_t *dev, size_t vcpu_id, s
     case REG_RANGE(REG_VIRTIO_MMIO_QUEUE_SEL, REG_VIRTIO_MMIO_QUEUE_NUM_MAX):
         dev->regs.queue_sel = data;
         break;
-    case REG_RANGE(REG_VIRTIO_MMIO_QUEUE_NUM, REG_VIRTIO_MMIO_QUEUE_READY): {
-        if (dev->regs.queue_sel < dev->num_vqs) {
-            struct virtq *virtq = get_current_virtq_by_handler(dev);
-            virtq->num = (unsigned int)data;
-        } else {
-            LOG_VMM_ERR("invalid virtq index 0x%x (number of virtqs is 0x%lx) "
-                        "given when accessing REG_VIRTIO_MMIO_QUEUE_NUM\n",
-                        dev->regs.queue_sel, dev->num_vqs);
-            success = false;
-        }
+    case REG_RANGE(REG_VIRTIO_MMIO_QUEUE_NUM, REG_VIRTIO_MMIO_QUEUE_READY):
+        success = virtio_virtq_set_size(dev, data);
         break;
-    }
     case REG_RANGE(REG_VIRTIO_MMIO_QUEUE_READY, REG_VIRTIO_MMIO_QUEUE_NOTIFY):
-        if (data == 0x1) {
-            dev->vqs[dev->regs.queue_sel].ready = true;
-            // the virtq is already in ram so we don't need to do any initiation
-        }
+        success = virtio_virtq_set_ready(dev, data);
         break;
     case REG_RANGE(REG_VIRTIO_MMIO_QUEUE_NOTIFY, REG_VIRTIO_MMIO_INTERRUPT_STATUS):
-        dev->regs.queue_notify = data;
-        success = dev->funs->queue_notify(dev);
+        success = virtio_virtq_notify(dev, data);
         break;
     case REG_RANGE(REG_VIRTIO_MMIO_INTERRUPT_ACK, REG_VIRTIO_MMIO_STATUS):
         dev->regs.interrupt_status &= ~data;

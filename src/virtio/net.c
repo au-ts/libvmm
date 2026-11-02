@@ -204,9 +204,15 @@ static void handle_tx_msg(struct virtio_device *dev, uint16_t desc_head, bool *n
     }
 
     net_buff_desc_t sddf_buffer;
-    int error = net_dequeue_free(&state->tx, &sddf_buffer);
-    if (error) {
-        goto fail;
+    int error;
+    if (state->have_tx_buffer) {
+        sddf_buffer = state->tx_buffer;
+        state->have_tx_buffer = false;
+    } else {
+        error = net_dequeue_free(&state->tx, &sddf_buffer);
+        if (error) {
+            goto fail;
+        }
     }
 
     char *dest_buf = state->tx_data + sddf_buffer.io_or_offset;
@@ -218,8 +224,11 @@ static void handle_tx_msg(struct virtio_device *dev, uint16_t desc_head, bool *n
      * read_off = sizeof(struct virtio_net_hdr_mrg_rxbuf)
      * to strip virtio header before copying to sDDF
      */
-    assert(
-        virtio_read_data_from_desc_chain(vq, desc_head, packet_len, sizeof(struct virtio_net_hdr_mrg_rxbuf), dest_buf));
+    if (!virtio_read_data_from_desc_chain(vq, desc_head, packet_len, sizeof(struct virtio_net_hdr_mrg_rxbuf), dest_buf)) {
+        state->tx_buffer = sddf_buffer;
+        state->have_tx_buffer = true;
+        goto fail;
+    }
     sddf_buffer.len = packet_len;
 
     if (virtio_net_csum_offload(dev)) {
@@ -304,10 +313,14 @@ static void handle_rx_buffer(struct virtio_device *dev, uint64_t buf_offset, uin
     struct virtio_net_hdr_mrg_rxbuf virtio_hdr = { 0 };
     virtio_hdr.num_buffers = 1;
 
-    assert(virtio_write_data_to_desc_chain(vq, desc_head, sizeof(struct virtio_net_hdr_mrg_rxbuf), 0,
-                                           (char *)&virtio_hdr));
-    assert(virtio_write_data_to_desc_chain(vq, desc_head, size, sizeof(struct virtio_net_hdr_mrg_rxbuf),
-                                           (char *)(state->rx_data + buf_offset)));
+    if (!virtio_write_data_to_desc_chain(vq, desc_head, sizeof(struct virtio_net_hdr_mrg_rxbuf), 0,
+                                         (char *)&virtio_hdr)
+        || !virtio_write_data_to_desc_chain(vq, desc_head, size, sizeof(struct virtio_net_hdr_mrg_rxbuf),
+                                            (char *)(state->rx_data + buf_offset))) {
+        virtio_virtq_add_used(vq, desc_head, 0);
+        *respond_to_guest = true;
+        return;
+    }
 
     /* Put it in the used ring */
     virtio_virtq_add_used(vq, desc_head, sizeof(struct virtio_net_hdr_mrg_rxbuf) + size);
@@ -381,6 +394,7 @@ static struct virtio_device *virtio_net_init(struct virtio_net_device *net_dev, 
     net_dev->tx_data = (void *)tx_data;
     net_dev->rx_ch = rx_ch;
     net_dev->tx_ch = tx_ch;
+    net_dev->have_tx_buffer = false;
     net_dev->dev_csum_offload = csum_offload;
 
     return dev;

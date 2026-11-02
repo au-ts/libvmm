@@ -50,10 +50,51 @@ struct virtq_used *virtio_get_used_ring(struct virtq *virtq)
     return (struct virtq_used *)gpa_to_hva(used_ring_gpa, virtio_used_ring_size_bytes(virtq));
 }
 
+bool virtio_virtq_set_size(virtio_device_t *dev, uint32_t size)
+{
+    struct virtq *virtq = get_current_virtq_by_handler(dev);
+    if (!virtq) {
+        return false;
+    }
+    if (dev->vqs[dev->regs.queue_sel].ready || !size || size > VIRTIO_DEFAULT_QUEUE_SIZE
+        || (size & (size - 1))) {
+        LOG_VMM_ERR("invalid queue size %u or queue is already ready\n", size);
+        return false;
+    }
+    virtq->num = size;
+    return true;
+}
+
+bool virtio_virtq_set_ready(virtio_device_t *dev, uint32_t ready)
+{
+    struct virtq *virtq = get_current_virtq_by_handler(dev);
+    if (!virtq || ready > 1 || (ready && !virtq->num)) {
+        return false;
+    }
+    dev->vqs[dev->regs.queue_sel].ready = ready;
+    return true;
+}
+
+bool virtio_virtq_notify(virtio_device_t *dev, uint32_t queue)
+{
+    if (queue >= dev->num_vqs || !dev->vqs[queue].ready) {
+        LOG_VMM_ERR("notification for unavailable queue %u\n", queue);
+        return false;
+    }
+    dev->regs.queue_notify = queue;
+    /* Device callbacks currently select the notified queue through queue_sel. */
+    uint32_t queue_sel = dev->regs.queue_sel;
+    dev->regs.queue_sel = queue;
+    bool success = dev->funs->queue_notify(dev);
+    dev->regs.queue_sel = queue_sel;
+    return success;
+}
+
 uint64_t virtio_desc_chain_payload_len(virtio_queue_handler_t *vq_handler, uint16_t desc_head)
 {
     if (!(vq_handler->ready)) {
         LOG_VMM_ERR("vq is not ready!\n");
+        return 0;
     }
 
     uint64_t payload_len = 0;
@@ -81,8 +122,12 @@ bool virtio_read_data_from_desc_chain(virtio_queue_handler_t *vq_handler, uint16
 {
     if (!(vq_handler->ready)) {
         LOG_VMM_ERR("vq is not ready!\n");
+        return false;
     }
 
+    if (bytes_to_read > UINT64_MAX - read_off) {
+        return false;
+    }
     virtio_desc_chain_iterator_t iter;
     if (!virtio_desc_chain_iterator_new(vq_handler, desc_head, &iter)) {
         LOG_VMM_ERR("failed to create iterator\n");
@@ -103,8 +148,15 @@ bool virtio_read_data_from_desc_chain(virtio_queue_handler_t *vq_handler, uint16
             if (current_list_byte >= current_desc_start_byte && current_list_byte < current_desc_end_byte) {
                 /* This descriptor have what we need, copy it over to `data`. */
                 uint64_t copy_size = MIN(current_desc_end_byte, end_list_byte) - current_list_byte;
-                uint64_t src_gpa = desc_gpa + (current_list_byte - current_desc_start_byte);
+                uint64_t offset = current_list_byte - current_desc_start_byte;
+                if (offset > UINT64_MAX - desc_gpa) {
+                    return false;
+                }
+                uint64_t src_gpa = desc_gpa + offset;
                 void *src_hva = gpa_to_hva(src_gpa, copy_size);
+                if (!src_hva) {
+                    return false;
+                }
                 char *dest = data + (current_list_byte - read_off);
 
                 memcpy(dest, src_hva, copy_size);
@@ -128,8 +180,12 @@ bool virtio_write_data_to_desc_chain(virtio_queue_handler_t *vq_handler, uint16_
 {
     if (!(vq_handler->ready)) {
         LOG_VMM_ERR("vq is not ready!\n");
+        return false;
     }
 
+    if (bytes_to_write > UINT64_MAX - write_off) {
+        return false;
+    }
     virtio_desc_chain_iterator_t iter;
     if (!virtio_desc_chain_iterator_new(vq_handler, desc_head, &iter)) {
         LOG_VMM_ERR("failed to create iterator\n");
@@ -151,8 +207,15 @@ bool virtio_write_data_to_desc_chain(virtio_queue_handler_t *vq_handler, uint16_
                 /* This descriptor have what we need, copy `data` to guest RAM. */
                 uint64_t copy_size = MIN(current_desc_end_byte, end_list_byte) - current_list_byte;
                 char *src = data + (current_list_byte - write_off);
-                uint64_t dest_gpa = desc_gpa + (current_list_byte - current_desc_start_byte);
+                uint64_t offset = current_list_byte - current_desc_start_byte;
+                if (offset > UINT64_MAX - desc_gpa) {
+                    return false;
+                }
+                uint64_t dest_gpa = desc_gpa + offset;
                 void *dest_hva = gpa_to_hva(dest_gpa, copy_size);
+                if (!dest_hva) {
+                    return false;
+                }
 
                 memcpy(dest_hva, src, copy_size);
                 current_list_byte += copy_size;
@@ -174,10 +237,20 @@ bool virtio_virtq_peek_avail(virtio_queue_handler_t *vq_handler, uint16_t *ret)
 {
     if (!(vq_handler->ready)) {
         LOG_VMM_ERR("vq is not ready!\n");
+        return false;
     }
 
     struct virtq *virtq = &vq_handler->virtq;
     struct virtq_avail *avail_ring = virtio_get_avail_ring(virtq);
+    if (!avail_ring) {
+        LOG_VMM_ERR("invalid available ring GPA\n");
+        return false;
+    }
+
+    if ((uint16_t)(avail_ring->idx - vq_handler->last_idx) > virtq->num) {
+        LOG_VMM_ERR("available ring advanced beyond queue capacity\n");
+        return false;
+    }
 
     if (vq_handler->last_idx != avail_ring->idx) {
         *ret = avail_ring->ring[vq_handler->last_idx % virtq->num];
@@ -189,10 +262,6 @@ bool virtio_virtq_peek_avail(virtio_queue_handler_t *vq_handler, uint16_t *ret)
 
 bool virtio_virtq_pop_avail(virtio_queue_handler_t *vq_handler, uint16_t *ret)
 {
-    if (!(vq_handler->ready)) {
-        LOG_VMM_ERR("vq is not ready!\n");
-    }
-
     uint16_t desc_head;
     bool available = virtio_virtq_peek_avail(vq_handler, &desc_head);
 
@@ -208,10 +277,15 @@ void virtio_virtq_add_used(virtio_queue_handler_t *vq_handler, uint16_t desc_hea
 {
     if (!(vq_handler->ready)) {
         LOG_VMM_ERR("vq is not ready!\n");
+        return;
     }
 
     struct virtq *virtq = &vq_handler->virtq;
     struct virtq_used *used_ring = virtio_get_used_ring(virtq);
+    if (!used_ring) {
+        LOG_VMM_ERR("invalid used ring GPA\n");
+        return;
+    }
 
     struct virtq_used_elem *used_elem = &used_ring->ring[used_ring->idx % virtq->num];
     used_elem->id = desc_head;
