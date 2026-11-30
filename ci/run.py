@@ -4,13 +4,13 @@
 
 import importlib
 import os
-from pathlib import Path
 import sys
+from pathlib import Path
 
 from ts_ci import log
 
 sys.path.insert(1, Path(__file__).parents[1].as_posix())
-from ci.common import run_tests, TestConfig
+from ci.common import TestConfig, run_tests
 
 TESTS_DIR = Path(__file__).parent / "tests"
 TESTS_LIST = sorted(
@@ -24,7 +24,7 @@ TESTS_LIST = sorted(
 if __name__ == "__main__":
     if len(TESTS_LIST) == 0:
         log.error("no tests found")
-        exit(1)
+        sys.exit(1)
 
     test_cases: list[TestConfig] = []
 

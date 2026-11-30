@@ -4,15 +4,15 @@
 
 import argparse
 import os
-from pathlib import Path
 import shutil
 import subprocess
 import sys
-import contextlib
+from pathlib import Path
 
 sys.path.insert(1, Path(__file__).parents[1].as_posix())
 
-from ts_ci import log, ArgparseActionList, matrix_product
+from ts_ci import ArgparseActionList, log, matrix_product
+
 from ci import common, matrix
 
 
@@ -41,13 +41,7 @@ def build_make(args: argparse.Namespace, test_config: common.TestConfig):
 
 def build(args: argparse.Namespace, test_config: common.TestConfig):
     log.group_start(
-        "building example '%s' for '%s' with microkit config '%s' and '%s'"
-        % (
-            test_config.example,
-            test_config.board,
-            test_config.config,
-            test_config.build_system,
-        )
+        f"building example '{test_config.example}' for '{test_config.board}' with microkit config '{test_config.config}' and '{test_config.build_system}'"
     )
 
     build_dir = common.example_build_path(test_config)

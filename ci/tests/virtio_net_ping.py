@@ -1,10 +1,9 @@
-#!/usr/bin/env python3
 # Copyright 2026, UNSW
 # SPDX-License-Identifier: BSD-2-Clause
 
 import asyncio
-from pathlib import Path
 import sys
+from pathlib import Path
 
 from ts_ci import (
     HardwareBackend,
