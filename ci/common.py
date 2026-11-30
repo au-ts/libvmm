@@ -1,34 +1,34 @@
-#!/usr/bin/env python3
 # Copyright 2025, UNSW
 # SPDX-License-Identifier: BSD-2-Clause
 
 from __future__ import annotations
+
 import argparse
-from datetime import datetime
-from dataclasses import dataclass
-from pathlib import Path
 import itertools
-import sys
+import json
 import os
 import subprocess
+import sys
 import tempfile
-import json
-from typing import Callable, Awaitable
 import types
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import datetime
+from pathlib import Path
 
 sys.path.insert(1, Path(__file__).parents[1].as_posix())
 
 from ts_ci import (
+    MACHINE_QUEUE_BOARD_OPTIONS,
+    MACHINE_QUEUE_BOARDS,
+    ArgparseActionList,
+    HardwareBackend,
+    MachineQueueBackend,
+    QemuBackend,
+    TestCase,
     add_runner_arguments,
     apply_runner_arguments,
     execute_tests,
-    ArgparseActionList,
-    HardwareBackend,
-    QemuBackend,
-    MachineQueueBackend,
-    MACHINE_QUEUE_BOARDS,
-    MACHINE_QUEUE_BOARD_OPTIONS,
-    TestCase,
 )
 
 CI_BUILD_DIR = Path(__file__).parents[1] / "ci_build"
@@ -123,7 +123,7 @@ def virtio_backend_fn(test_config: TestConfig, loader_img: Path) -> HardwareBack
         # fmt: off
         backend.invocation_args.extend([
             "-global", "virtio-mmio.force-legacy=false",
-            "-drive", "file={},if=none,format=raw,id=hd".format(disk_path),
+            "-drive", f"file={disk_path},if=none,format=raw,id=hd",
             "-device", virtio_blk_device,
             "-device", virtio_net_device,
             "-netdev", "user,id=netdev0,"
@@ -229,7 +229,7 @@ def subset_test_cases(
             ]
         )
 
-    return list(sorted(set(filter(filter_check, tests))))
+    return sorted(set(filter(filter_check, tests)))
 
 
 def run_tests(tests: list[TestConfig]) -> None:
@@ -286,7 +286,7 @@ def run_tests(tests: list[TestConfig]) -> None:
             )
         ]
         print(json.dumps({"include": include}))
-        exit(0)
+        sys.exit(0)
 
     tests = apply_runner_arguments(parser, args, tests, test_case_summary)
 

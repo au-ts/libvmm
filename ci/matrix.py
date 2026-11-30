@@ -1,14 +1,15 @@
-#!/usr/bin/env python3
 # Copyright 2025, UNSW
 # SPDX-License-Identifier: BSD-2-Clause
 
 from __future__ import annotations
+
+from collections.abc import Sequence
 from itertools import chain
-from typing import TYPE_CHECKING, Any, Literal, Optional, Sequence, TypedDict
+from typing import Literal, TypedDict
 
 from ts_ci import MACHINE_QUEUE_BOARDS, matrix_product
-from . import common
-from .common import TestConfig, TestFunction, BackendFunction
+
+from .common import BackendFunction, TestConfig, TestFunction
 
 # longer because release mode image unpacking of vmms
 NO_OUTPUT_DEFAULT_TIMEOUT_S: int = 300
@@ -26,8 +27,6 @@ def generate_example_test_cases(
             return [s]
         else:
             return s
-
-    examples_matrices = [EXAMPLES[ex] for ex in example_names]
 
     test_cases = set()
 

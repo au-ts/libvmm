@@ -1,11 +1,10 @@
-#!/usr/bin/env python3
 # Copyright 2026, UNSW
 # SPDX-License-Identifier: BSD-2-Clause
 
-import re
 import asyncio
-from pathlib import Path
+import re
 import sys
+from pathlib import Path
 
 from ts_ci import (
     HardwareBackend,
@@ -15,7 +14,7 @@ from ts_ci import (
 
 sys.path.insert(1, Path(__file__).parents[2].as_posix())
 from ci import common, matrix
-from ci.common import virtio_backend_fn, run_tests
+from ci.common import run_tests
 
 
 async def test_virtio_net_wget(
@@ -68,7 +67,7 @@ async def test_virtio_net_wget(
         vm1_ip = re.search(rb"\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}", await wait_for_output(backend, b"# ")).group(0).decode()  # type: ignore
 
         # VM 1 should be able to ping VM 0
-        await send_input(backend, f"ping -c 5 {vm0_ip}\n".encode("utf-8"))
+        await send_input(backend, f"ping -c 5 {vm0_ip}\n".encode())
         await wait_for_output(
             backend, b"5 packets transmitted, 5 packets received, 0% packet loss"
         )
@@ -76,7 +75,7 @@ async def test_virtio_net_wget(
 
         # VM 0 should be able to ping VM 1
         await send_input(backend, b"\x1c0\r")
-        await send_input(backend, f"ping -c 5 {vm1_ip}\n".encode("utf-8"))
+        await send_input(backend, f"ping -c 5 {vm1_ip}\n".encode())
         await wait_for_output(
             backend, b"5 packets transmitted, 5 packets received, 0% packet loss"
         )
@@ -101,7 +100,7 @@ async def test_virtio_net_wget(
         vm2_ip = re.search(rb"\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}", await wait_for_output(backend, b"# ")).group(0).decode()  # type: ignore
 
         # VM 2 shouldn't be able to ping VM 1
-        await send_input(backend, f"ping -c 5 {vm1_ip}\n".encode("utf-8"))
+        await send_input(backend, f"ping -c 5 {vm1_ip}\n".encode())
         await wait_for_output(
             backend, b"5 packets transmitted, 0 packets received, 100% packet loss"
         )
@@ -109,7 +108,7 @@ async def test_virtio_net_wget(
 
         # VM 1 shouldn't be able to ping VM 2
         await send_input(backend, b"\x1c1\r")
-        await send_input(backend, f"ping -c 5 {vm2_ip}\n".encode("utf-8"))
+        await send_input(backend, f"ping -c 5 {vm2_ip}\n".encode())
         await wait_for_output(
             backend, b"5 packets transmitted, 0 packets received, 100% packet loss"
         )

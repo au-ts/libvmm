@@ -1,16 +1,13 @@
-#!/usr/bin/env python3
 # Copyright 2025, UNSW
 # SPDX-License-Identifier: BSD-2-Clause
 
 import asyncio
-from pathlib import Path
 import sys
+from pathlib import Path
 
 from ts_ci import (
     HardwareBackend,
     wait_for_output,
-    send_input,
-    expect_output,
 )
 
 sys.path.insert(1, Path(__file__).parents[2].as_posix())
