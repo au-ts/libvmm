@@ -25,6 +25,7 @@ The example currently works on the following platforms:
 
 * QEMU virt AArch64
 * Avnet MaaXBoard
+* x86-64 (QEMU only)
 
 ### Metaprogram
 
@@ -148,3 +149,93 @@ But VM 1 can't ping VM 2:
 
 For instructions on how to load the image, please refer to the Microkit manual section for your board:
 https://github.com/seL4/microkit/blob/main/docs/manual.md#board-support-packages-bsps.
+
+### x86-64
+
+This example only support QEMU target on x86-64.
+
+QEMU's Tiny Code Generator (TCG) emulates ARM's virtualisation extensions, but
+not x86's. To run this example you therefore need:
+
+- an x86-64 Intel CPU with virtualisation (VT-x) enabled in your BIOS,
+- a Linux host, and
+- KVM enabled.
+
+### QEMU troubleshooting
+
+We use native sDDF VirtIO network driver for networking. It currently relies on
+hardcoded physical addresses for the device registers, because sDDF does not yet
+have merged ACPI and PCI drivers to handle dynamic mapping. As a result, the driver
+will crash if your QEMU instance places the registers at addresses it does not expect.
+This limitation will disappear once the ACPI and PCI drivers are merged into sDDF.
+
+Unlike the `virtio_pci` example, the problem is harder to spot. As the 4 independent cores
+will write to the serial console at the same time, garbling the output. Wait until the 4 VMs
+have completed booting. If you see `udhcpc` infinitely retrying DHCP, this is a telltale sign
+that this is the problem:
+```
+udhcpc: broadcasting discover
+udhcpc: broadcasting discover
+udhcpc: broadcasting discover
+udhcpc: broadcasting discover
+udhcpc: broadcasting discover
+udhcpc: broadcasting discover
+```
+
+If you hit this problem, retrieve the correct physical addresses from QEMU and
+update your configuration by hand, as follows.
+
+### 1. Open the QEMU monitor
+
+While QEMU is running, press <kbd>Ctrl</kbd> + <kbd>a</kbd>, in the terminal,
+release both keys, then press <kbd>c</kbd>.
+You will be dropped at the QEMU monitor prompt:
+
+```
+QEMU 11.0.2 monitor - type 'help' for more information
+(qemu)
+```
+
+### 2. Retrieve the PCI information
+
+At the prompt, type `info pci` to list the connected devices and their memory
+allocations. The output will look something like this:
+
+```
+(qemu) info pci
+  Bus  0, device   0, function 0:
+    Host bridge: PCI device 8086:1237
+      PCI subsystem 1af4:1100
+      id ""
+  Bus  0, device   1, function 0:
+    ISA bridge: PCI device 8086:7000
+      PCI subsystem 1af4:1100
+      id ""
+  Bus  0, device   1, function 1:
+    IDE controller: PCI device 8086:7010
+      PCI subsystem 1af4:1100
+      BAR4: I/O at 0xc020 [0xc02f]
+      id ""
+  Bus  0, device   1, function 3:
+    Bridge: PCI device 8086:7113
+      PCI subsystem 1af4:1100
+      IRQ 9, pin A
+      id ""
+  Bus  0, device   2, function 0:
+    Ethernet controller: PCI device 1af4:1000
+      PCI subsystem 1af4:0001
+      IRQ 10, pin A
+      BAR0: I/O at 0xc000 [0xc01f]
+      BAR1: 32 bit memory at 0xfebc0000 [0xfebc0fff]
+      BAR4: 64 bit prefetchable memory at 0xfebfc000 [0xfebfffff]
+      BAR6: 32 bit memory (not mapped)
+      id ""
+(qemu)
+```
+
+### 3. Update `meta.py`
+
+In the Ethernet controller controller entries, find the line reading
+`BAR4: 64 bit prefetchable memory at ...`. Replace `VIRTIO_NET_PCI_BAR_PADDR`
+with the addresses your QEMU instance allocated. Check
+that `VIRTIO_NET_PCI_IRQ` match the output too.
