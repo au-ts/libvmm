@@ -445,7 +445,7 @@ class LibvmmVirtMachine(Subsystem):
 
     def _configure_from_guest_dtb(self, one_to_one_ram: bool) -> None:
         if self.sdf.arch.is_arm():
-            self._map_gic_vcpu_interface()
+            self._configure_gic()
 
         assert self.guest_dtb is not None
         memory = self.guest_dtb.get_memory()
@@ -460,32 +460,51 @@ class LibvmmVirtMachine(Subsystem):
         dtb_size = len(self.guest_dtb.fdt.as_bytearray())
         self._place_initrd_and_dtb(self._initrd_from_guest_dtb(), dtb_size)
 
-    def _map_gic_vcpu_interface(self) -> None:
-        """Show the guest the GIC's vCPU interface where it expects the CPU interface."""
-        gic = Arm_GIC.create(self.sdf.arch, self.guest_dtb)
-        if gic is None:
-            raise ValueError(f"Guest DTB for '{self.vm.name}' has no GIC node")
-        if not gic.has_mmio_cpu_interface():
-            return  # GICv3 with a system register CPU interface.
-        if gic.vcpu is None:
+    def _configure_gic(self) -> None:
+        """Show the guest the host GIC's vCPU interface where it expects the CPU interface."""
+        assert self.guest_dtb
+        arch = self.sdf.arch
+        assert arch.is_arm()
+        guest_gic = Arm_GIC.create(arch, self.guest_dtb)
+        if len(guest_gic.redists) > 1:
             raise ValueError(
-                "GIC has an MMIO CPU interface but no vCPU interface 'reg' entry"
+                f"Guest DTB for '{self.vm.name}': libvmm supports only one GICR region"
             )
+        if guest_gic.redist_stride is not None and guest_gic.redist_stride != 0:
+            raise ValueError(
+                f"Guest DTB for '{self.vm.name}': libvmm assume that GICR stride is zero for GICv3!"
+            )
+
+        self.config.gic_dist_gpa = guest_gic.dist.paddr
+        self.config.gic_redist_gpa = (
+            guest_gic.redists[0].paddr if len(guest_gic.redists) > 0 else 0
+        )
+
+        if not guest_gic.has_mmio_cpu_interface():
+            return  # GICv3 with a system register CPU interface.
+
+        # We have a GICv2.
+        if self.sdf.dtb is None:
+            raise ValueError("Mapping the GIC vCPU interface needs the host's DTB")
+
+        host_gic = Arm_GIC.create(arch, self.sdf.dtb)
+        if host_gic.vcpu is None:
+            # Should be impossible since Microkit assume all ARM platforms support VHE
+            raise ValueError("Host DTB has no GIC vCPU interface (GICV) 'reg' entry.")
 
         mr = next((m for m in self.sdf.mrs if m.name == GIC_VCPU_MR_NAME), None)
         if mr is None:
             mr = MemoryRegion(
                 self.sdf,
                 GIC_VCPU_MR_NAME,
-                self.sdf.arch.roundup_to_page(gic.vcpu.size),
-                paddr=gic.vcpu.paddr,
+                arch.roundup_to_page(host_gic.vcpu.size),
+                paddr=host_gic.vcpu.paddr,
                 cached=False,
             )
         self.gic_vcpu_mr = mr
-        # By this point we have a GICv2 so it must have a CPU interface
-        assert gic.cpu is not None
-        self._check_gpa_range_free(gic.cpu.paddr, mr.size, "GIC CPU interface")
-        self.vm.add_map(Map(mr, gic.cpu.paddr, "rw"))
+        assert guest_gic.cpu is not None
+        self._check_gpa_range_free(guest_gic.cpu.paddr, mr.size, "GIC CPU interface")
+        self.vm.add_map(Map(mr, guest_gic.cpu.paddr, "rw"))
 
     def _place_initrd_and_dtb(self, initrd: tuple[int, int], dtb_size: int) -> None:
         """

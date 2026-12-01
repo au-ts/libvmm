@@ -119,6 +119,10 @@ class VmmConfig:
     initrd: int = 0
     guest_dt_devices: list[GuestDtDevice] = field(default_factory=list)
 
+    # ARM guests only.
+    gic_dist_gpa: int = 0
+    gic_redist_gpa: int = 0
+
     # x86 guests only.
     tsc_bootinfo_mr_hva: int = 0
     ioports: list[IOPort] = field(default_factory=list)
@@ -138,6 +142,8 @@ class VmmConfig:
             "num_irqs": len(self.irqs),
             "irqs": [i.to_config() for i in self.irqs],
             "num_vcpus": len(self.vmm.vm.vcpus),
+            "gic_dist_gpa": self.gic_dist_gpa,
+            "gic_redist_gpa": self.gic_redist_gpa,
             "tsc_bootinfo_mr": self.tsc_bootinfo_mr_hva,
             "num_ioports": len(self.ioports),
             "ioports": [_ioport_to_config(io) for io in self.ioports],
