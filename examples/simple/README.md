@@ -16,7 +16,7 @@ The example currently works on the following platforms:
 * Avnet MaaXBoard
 * Raspberry Pi 4B
 * x86_64
-* ZCU102
+* Zynq UltraScale MPSoC ZCU102 Eval Kit
 
 ## Building
 
