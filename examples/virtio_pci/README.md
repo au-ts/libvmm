@@ -353,9 +353,3 @@ In the Ethernet controller and SCSI controller entries, find the line reading
 `BAR4: 64 bit prefetchable memory at ...`. Replace `VIRTIO_NET_PCI_BAR_PADDR` and
 `VIRTIO_BLK_PCI_BAR_PADDR` with the addresses your QEMU instance allocated. Check
 that `VIRTIO_NET_PCI_IRQ` and `VIRTIO_BLK_PCI_IRQ` match the output too.
-
-Then, in the display controller entry, find the lines reading
-`BAR0: 32 bit prefetchable memory at ...` and `BAR2: 32 bit memory at ...`. BAR0
-is the framebuffer and BAR2 is the video registers, so replace
-`BOCHS_DISPLAY_FB_BAR_PADDR` with BAR0 and `BOCHS_DISPLAY_REGS_BAR_PADDR` with
-BAR2.
