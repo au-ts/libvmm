@@ -132,7 +132,9 @@ EXAMPLES: dict[str, _ExampleMatrixType] = {
         "boards": [
             "qemu_virt_aarch64",
             "maaxboard",
+            "odroidc4",
             "x86_64_generic_vtx",
+            "zcu102",
         ],
         "tests_exclude": [],
     },

@@ -22,7 +22,9 @@ TOOLCHAIN ?= clang
 SUPPORTED_BOARDS := \
 	qemu_virt_aarch64 \
 	maaxboard \
-	x86_64_generic_vtx
+	odroidc4 \
+	x86_64_generic_vtx \
+	zcu102
 
 SYSTEM_FILE := vswitch.system
 IMAGE_FILE := loader.img
