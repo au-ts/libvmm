@@ -24,8 +24,10 @@ to the `virtio_pci` example.
 The example currently works on the following platforms:
 
 * QEMU virt AArch64
+* HardKernel Odroid-C4
 * Avnet MaaXBoard
 * x86-64 (QEMU only)
+* Zynq UltraScale MPSoC ZCU102 Eval Kit
 
 ### Metaprogram
 

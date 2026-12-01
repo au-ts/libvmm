@@ -23,7 +23,7 @@ endif
 # TODO: we should probably determine this better if we have lots of supported platforms.
 ifeq ($(strip $(MICROKIT_BOARD)), maaxboard)
 	export GIC_DT_OVERLAY := gic_v3_overlay.dts
-else ifeq ($(strip $(MICROKIT_BOARD)), qemu_virt_aarch64)
+else ifneq ($(filter $(MICROKIT_BOARD),qemu_virt_aarch64 odroidc4 zcu102),)
 	export GIC_DT_OVERLAY := gic_v2_overlay.dts
 endif
 
