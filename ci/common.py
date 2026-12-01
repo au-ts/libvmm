@@ -143,6 +143,33 @@ def virtio_backend_fn(test_config: TestConfig, loader_img: Path) -> HardwareBack
     return backend
 
 
+def vswitch_backend_fn(test_config: TestConfig, loader_img: Path) -> HardwareBackend:
+    backend = backend_fn(test_config, loader_img)
+
+    if isinstance(backend, QemuBackend):
+        if "x86_64_generic" in test_config.board:
+            virtio_net_device = "virtio-net-pci,netdev=netdev0,addr=0x2.0"
+        else:
+            virtio_net_device = "virtio-net-device,netdev=netdev0,bus=virtio-mmio-bus.0"
+
+        # fmt: off
+        backend.invocation_args.extend([
+            "-global", "virtio-mmio.force-legacy=false",
+            "-device", virtio_net_device,
+            "-netdev", "user,id=netdev0,"
+        ])
+        # fmt: on
+
+        orig_stop = backend.stop
+
+        async def stop_with_cleanup(self):
+            await orig_stop()
+
+        backend.stop = types.MethodType(stop_with_cleanup, backend)
+
+    return backend
+
+
 TestFunction = Callable[[HardwareBackend, "TestConfig"], Awaitable[None]]
 BackendFunction = Callable[["TestConfig", Path], HardwareBackend]
 

@@ -120,7 +120,7 @@ TEST_CASES = matrix.generate_example_test_cases(
     "vswitch",
     ["vswitch"],
     test_fn=test_virtio_net_wget,
-    backend_fn=common.virtio_backend_fn,
+    backend_fn=common.vswitch_backend_fn,
     no_output_timeout_s=matrix.NO_OUTPUT_DEFAULT_TIMEOUT_S,
 )
 
