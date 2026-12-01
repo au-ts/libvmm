@@ -34,7 +34,6 @@
 #define GUEST_DTB_GPA 0x1f000000
 #define GUEST_INIT_RAM_DISK_GPA 0x1c000000
 #elif defined(BOARD_x86_64_generic_vtx)
-#define TIMER_DRV_CH 10
 #define GUEST_RAM_START_GPA LOW_RAM_START_GPA
 #define GUEST_CMDLINE_HW "earlyprintk=serial,0x3f8,115200 debug console=ttyS0,115200 earlycon=serial,0x3f8,115200 loglevel=8"
 #define GUEST_CMDLINE_QEMU "earlyprintk=serial,0x3f8,115200 debug console=ttyS0,115200 earlycon=serial,0x3f8,115200 loglevel=8 tsc=nowatchdog"
@@ -89,6 +88,11 @@ extern char _guest_dtb_image_end[];
 
 /* Microkit will set this variable to the start of the guest RAM memory region. */
 uintptr_t guest_ram_vaddr;
+/* Same idea but for the TSC frequency bootinfo MR. The information comes from the kernel
+ * then get patched here. */
+#if defined(CONFIG_ARCH_X86_64)
+seL4_BootInfoHeader *tsc_bootinfo_vaddr;
+#endif
 
 void init(void)
 {
@@ -99,7 +103,7 @@ void init(void)
         .pci_init.mmio_aperature_size = 0, /* Disable the virtual PCI bus */
 #if defined(CONFIG_ARCH_X86_64)
         .bsp = true,
-        .timer_ch = TIMER_DRV_CH,
+        .host_tsc_hz = tsc_hz_from_bootinfo(tsc_bootinfo_vaddr),
 #elif defined(CONFIG_ARCH_ARM)
         .num_vcpus = 1,
 #endif
