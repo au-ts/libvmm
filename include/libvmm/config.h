@@ -85,6 +85,9 @@ typedef struct vmm_config {
     vmm_config_irq_t irqs[VMM_MAX_IRQS];
     /* vCPU IDs are always 0 to num_vcpus - 1 */
     uint8_t num_vcpus;
+    /* Begin ARM guest only fields */
+    uint64_t gic_dist_gpa, gic_redist_gpa;
+    /* End ARM guest only fields */
     /* Begin x86 guest only fields */
     seL4_BootInfoHeader *tsc_bootinfo_mr;
     uint8_t num_ioports;
@@ -136,6 +139,8 @@ static inline bool vmm_config_fill_guest_init(const vmm_config_t *config, arch_g
 
 #if defined(CONFIG_ARCH_ARM)
     args->num_vcpus = config->num_vcpus;
+    args->gic_dist_gpa = config->gic_dist_gpa;
+    args->gic_redist_gpa = config->gic_redist_gpa;
 #elif defined(CONFIG_ARCH_X86)
     args->host_tsc_hz = tsc_hz_from_bootinfo(config->tsc_bootinfo_mr);
 #endif
