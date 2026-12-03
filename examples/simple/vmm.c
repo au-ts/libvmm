@@ -111,11 +111,11 @@ void init(void)
 
     arch_guest_init_t args = {
         .pci_init.mmio_aperature_size = 0, /* Disable the virtual PCI bus */
+        .num_vcpus = 1,
 #if defined(CONFIG_ARCH_X86_64)
         .bsp = true,
         .host_tsc_hz = tsc_hz_from_bootinfo(tsc_bootinfo_vaddr),
 #elif defined(CONFIG_ARCH_ARM)
-        .num_vcpus = 1,
         .gic_dist_gpa = GUEST_GIC_DIST_GPA,
         .gic_redist_gpa = GUEST_GIC_REDIST_GPA,
 #endif

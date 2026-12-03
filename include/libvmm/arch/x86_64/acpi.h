@@ -6,6 +6,7 @@
 #pragma once
 
 #include <stdint.h>
+#include <libvmm/guest.h>
 
 /* Documents referenced:
  * [1] Advanced Configuration and Power Interface (ACPI) Specification Release 6.5 UEFI Forum, Inc. Aug 29, 2022
@@ -93,7 +94,8 @@ struct madt_irq_controller {
     uint8_t length;
 } __attribute__((packed));
 
-#define MADT_LAPIC_FLAGS BIT(0) /* Enabled bit */
+#define MADT_LAPIC_FLAGS_ENABLED BIT(0) /* Enabled bit */
+#define MADT_LAPIC_FLAGS_DISABLED 0
 
 struct madt_lapic {
     struct madt_irq_controller entry;
@@ -130,7 +132,7 @@ struct madt {
     // @billn doing it this way make it hard for user code to add more entries,
     // but for now it make things way easier as we can just do sizeof(struct madt) as it
     // is statically sized.
-    struct madt_lapic lapic_entry;
+    struct madt_lapic lapic_entry[GUEST_MAX_NUM_VCPUS];
     struct madt_ioapic ioapic_0_entry;
     struct madt_ioapic_source_override hpet_source_override_entry;
 } __attribute__((packed));
