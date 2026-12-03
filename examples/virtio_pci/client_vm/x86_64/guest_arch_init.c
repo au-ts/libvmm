@@ -79,6 +79,7 @@ bool guest_arch_init(void)
         return false;
     }
 
+    lib_init_args.num_vcpus = 1;
     lib_init_args.bsp = true;
     lib_init_args.pci_init.mmio_aperature_gpa = PCI_MMIO_APERATURE_GPA;
     lib_init_args.pci_init.mmio_aperature_size = PCI_MMIO_APERATURE_SIZE;

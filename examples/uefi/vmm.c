@@ -57,6 +57,7 @@ void init(void)
 
     arch_guest_init_t args = { .pci_init.mmio_aperature_gpa = PCI_MMIO_APERATURE_GPA,
                                .pci_init.mmio_aperature_size = PCI_MMIO_APERATURE_SIZE,
+                               .num_vcpus = 1,
                                .bsp = true,
                                .host_tsc_hz = tsc_hz_from_bootinfo(tsc_bootinfo_vaddr),
                                .num_guest_ram_regions = 2,

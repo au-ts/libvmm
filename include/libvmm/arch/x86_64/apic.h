@@ -23,6 +23,10 @@
 #define APIC_VIRT_LEVEL APIC_VIRT_LEVEL_SOFTWARE
 #endif
 
+// Without x2APIC, the maximum we can support is 256 APICs.
+// @chino revisit for x2APIC
+#define MAX_APIC 256
+
 /* Documents referenced:
  * 1. Intel® 64 and IA-32 Architectures Software Developer’s Manual
  *    Combined Volumes: 1, 2A, 2B, 2C, 2D, 3A, 3B, 3C, 3D, and 4

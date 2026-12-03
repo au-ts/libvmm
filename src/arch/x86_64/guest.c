@@ -27,6 +27,17 @@ guest_t guest;
 
 bool guest_init(arch_guest_init_t init_args)
 {
+    if (init_args.num_vcpus == 0) {
+        LOG_VMM_ERR("Guest must have more than one VCPUs\n");
+        return false;
+    }
+    size_t max_vcpus = MIN(GUEST_MAX_NUM_VCPUS, MAX_APIC);
+    if (init_args.num_vcpus > max_vcpus) {
+        LOG_VMM_ERR("number of guest VCPUs (%lu) is more than maximum (%lu)\n", init_args.num_vcpus, max_vcpus);
+        return false;
+    }
+    guest.num_vcpus = init_args.num_vcpus;
+
     if (init_args.host_tsc_hz == 0) {
         LOG_VMM_ERR("Host TSC frequency must be given\n");
         return false;

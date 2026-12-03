@@ -33,6 +33,8 @@ struct guest_pci_init {
 
 #if defined(CONFIG_ARCH_X86_64)
 typedef struct guest {
+    uint8_t num_vcpus;
+
     uint64_t host_tsc_hz;
 
     size_t guest_ram_regions_len;
@@ -40,6 +42,8 @@ typedef struct guest {
 } guest_t;
 
 typedef struct arch_guest_init {
+    size_t num_vcpus;
+
     /* Is Boot Strap Processor? */
     bool bsp;
 

@@ -6,6 +6,7 @@
 #include <string.h>
 #include <stddef.h>
 #include <stdbool.h>
+#include <libvmm/guest.h>
 #include <libvmm/guest_ram.h>
 #include <libvmm/util/util.h>
 #include <libvmm/arch/x86_64/apic.h>
@@ -53,6 +54,8 @@ struct acpi_table_alloc {
 #define PAGE_SIZE_4K 0x1000
 #define ACPI_OEMID "libvmm"
 
+extern guest_t guest;
+
 static uint8_t acpi_table_sum(char *table, int size)
 {
     uint8_t sum = 0;
@@ -85,15 +88,19 @@ size_t madt_build(struct madt *madt)
     madt->h.creator_id = 1;
     madt->h.creator_revision = 1;
 
-    madt->lapic_entry = (struct madt_lapic) {
-        .entry = {
-            .type = MADT_ENTRY_TYPE_LAPIC,
-            .length = MADT_ENTRY_LAPIC_LENGTH,
-        },
-        .acpi_processor_id = 0,
-        .apic_id = 0,
-        .flags = MADT_LAPIC_FLAGS,
-    };
+    // @chino revisit for x2APIC
+    size_t num_lapics = guest.num_vcpus;
+    for (size_t i = 0; i < GUEST_MAX_NUM_VCPUS; i++) {
+        madt->lapic_entry[i] = (struct madt_lapic) {
+            .entry = {
+                .type = MADT_ENTRY_TYPE_LAPIC,
+                .length = MADT_ENTRY_LAPIC_LENGTH,
+            },
+            .acpi_processor_id = i,
+            .apic_id = i,
+            .flags = i < num_lapics ? MADT_LAPIC_FLAGS_ENABLED : MADT_LAPIC_FLAGS_DISABLED,
+        };
+    }
 
     madt->ioapic_0_entry = (struct madt_ioapic) {
         .entry = {
