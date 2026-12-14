@@ -72,11 +72,16 @@ typedef void (*virq_ack_fn_t)(irq_routing_info_t irq_routing_info, void *cookie)
 bool virq_controller_init(uint64_t gic_dist_gpa, uint64_t gic_redist_gpa);
 #elif defined(CONFIG_ARCH_X86)
 /*
- * Initialise the virtual LAPIC and I/O APIC.
+ * Initialise the virtual LAPIC APIC.
  * When APIC_VIRT_LEVEL == APIC_VIRT_LEVEL_APICV, you need to pass the HVA of the "Virtual APIC" page,
  * consult the Intel SDM for more details.
  */
-bool virq_controller_init(uintptr_t apicv_hva);
+bool virq_local_init(uintptr_t apicv_hva);
+
+/*
+ * Initialise the virtual I/O APIC.
+ */
+bool virq_io_init();
 #endif
 
 /*

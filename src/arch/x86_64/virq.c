@@ -21,11 +21,8 @@
 uintptr_t guest_apicv_hva;
 struct ioapic_regs ioapic_regs;
 
-bool virq_controller_init(uintptr_t apicv_hva)
+bool virq_local_init(uintptr_t apicv_hva)
 {
-    LOG_VMM("initialising IRQ book-keeping structures\n");
-    memset(&ioapic_regs, 0, sizeof(struct ioapic_regs));
-
     LOG_VMM("initialising LAPIC\n");
 
 #if APIC_VIRT_LEVEL == APIC_VIRT_LEVEL_APICV
@@ -51,6 +48,14 @@ bool virq_controller_init(uintptr_t apicv_hva)
     lapic_write_reg(REG_LAPIC_LVT_LINT1, 0x10000); // reset value
     // [1] "Figure 12-14. Destination Format Register (DFR)"
     lapic_write_reg(REG_LAPIC_DFR, 0xffffffff); // reset value
+
+    return true;
+}
+
+bool virq_io_init()
+{
+    LOG_VMM("initialising IRQ book-keeping structures\n");
+    memset(&ioapic_regs, 0, sizeof(struct ioapic_regs));
 
     LOG_VMM("initialising I/O APIC\n");
     // [2] default value for the Intel 82093AA IOAPIC.

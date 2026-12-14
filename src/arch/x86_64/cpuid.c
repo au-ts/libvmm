@@ -10,6 +10,7 @@
 #include <libvmm/util/util.h>
 #include <libvmm/arch/x86_64/cpuid.h>
 #include <libvmm/arch/x86_64/fault.h>
+#include <libvmm/arch/x86_64/guest_local.h>
 #include <libvmm/arch/x86_64/vmcs.h>
 #include <libvmm/arch/x86_64/vcpu.h>
 
@@ -24,6 +25,7 @@
 static const char brand_string[CPUID_BRAND_STR_LEN] = "Trustworthy Systems CPU";
 
 extern guest_t guest;
+extern guest_local_t guest_local;
 
 bool initialise_cpuid(void)
 {
@@ -113,12 +115,24 @@ bool emulate_cpuid(seL4_VCPUContext *vctx)
         vctx->ecx = CPUID_1H_X64_ECX;
         vctx->edx = CPUID_1H_X64_EDX;
 
+        // @chino revisit for x2APIC
+        /* "Maximum number of addressable IDs for logical processors in this
+         * physical package." */
+        vctx->ebx |= CPUID_1H_EBX_APIC_ID_SPACE(guest.num_vcpus);
+
+        vctx->ebx |= CPUID_1H_EBX_APIC_ID(guest_local.index);
+
         /* "A value of 1 indicates that the OS has set CR4.OSXSAVE[bit 18]
          * to enable XSETBV/XGETBV instructions to access XCR0 and to support
          * processor extended state management using XSAVE/XRSTOR." */
         uint64_t cr4 = microkit_vcpu_x86_read_vmcs(0, VMX_GUEST_CR4);
         if (cr4 & CR4_OSXSAVE) {
             vctx->ecx |= CPUID_1H_ECX_OSXSAVE;
+        }
+
+        /* "If 0, there is only a single logical processor in the package [...]" */
+        if (guest.num_vcpus > 1) {
+            vctx->edx |= CPUID_1H_EDX_HTT;
         }
         break;
     }
@@ -129,6 +143,7 @@ bool emulate_cpuid(seL4_VCPUContext *vctx)
         /* Passthrough host's values */
         cpuid(vctx->eax, vctx->ecx, (uint32_t *)&vctx->eax, (uint32_t *)&vctx->ebx, (uint32_t *)&vctx->ecx,
               (uint32_t *)&vctx->edx);
+        // @chino MAX_LP_ADDRESSABLE_IDS, MAX_CORES_ADDRESSABLE_IDS_PKG
         break;
 
     case 0x7: /* "Structured Extended Feature Flags Enumeration" */
@@ -143,7 +158,7 @@ bool emulate_cpuid(seL4_VCPUContext *vctx)
         break;
 
     case 0xb: /* "Extended Topology Enumeration Leaf" */
-        // @billn revisit for multiple VCPUs
+        // @chino revisit for x2APIC
         vctx->eax = 0;
         vctx->ebx = 0;
         vctx->ecx = vctx->ecx;
@@ -208,7 +223,7 @@ bool emulate_cpuid(seL4_VCPUContext *vctx)
         vctx->ebx = 0;
         vctx->ecx = CPUID_80000001H_X64_V2_BASELINE_ECX;
         vctx->edx = CPUID_80000001H_X64_V2_BASELINE_EDX;
-        if (guest_in_64_bits()) {
+        if (guest_local_in_64_bits()) {
             /* [1] "This feature flag is always enumerated as 0 outside 64-bit mode." */
             vctx->edx |= CPUID_80000001_EDX_SCALL_SRET;
         }

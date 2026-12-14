@@ -10,6 +10,7 @@
 #include <libvmm/arch/x86_64/vcpu.h>
 #include <libvmm/arch/x86_64/instruction.h>
 #include <libvmm/arch/x86_64/fault.h>
+#include <libvmm/arch/x86_64/guest_local.h>
 #include <libvmm/util/util.h>
 #include <libvmm/guest.h>
 #include <libvmm/guest_ram.h>
@@ -402,7 +403,7 @@ decoded_instruction_ret_t decode_instruction(size_t vcpu_id, seL4_Word rip)
             opcode_valid = true;
             parsed_byte++;
 
-            assert(guest_in_64_bits());
+            assert(guest_local_in_64_bits());
 
             ret.type = INSTRUCTION_WRITE_IMM;
             if (rex_w) {

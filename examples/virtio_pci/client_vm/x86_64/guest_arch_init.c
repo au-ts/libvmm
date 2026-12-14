@@ -165,6 +165,6 @@ bool virtio_arch_init(void)
 
 bool guest_arch_start(void)
 {
-    return guest_start_long_mode(linux_setup.kernel_entry_gpa, linux_setup.pml4_gpa, linux_setup.gdt_gpa,
-                                 linux_setup.gdt_limit, &initial_regs);
+    return guest_local_start_long_mode(linux_setup.kernel_entry_gpa, linux_setup.pml4_gpa, linux_setup.gdt_gpa,
+                                       linux_setup.gdt_limit, &initial_regs);
 }

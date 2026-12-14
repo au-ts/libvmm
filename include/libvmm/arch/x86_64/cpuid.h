@@ -28,6 +28,10 @@
 
 #define CPUID_1H_EAX 0x00050054 /* [3] Intel Core i7-7800X Skylake */
 
+/* [1] Table 21-8. Leaf 01H Version and Features Returned in EBX */
+#define CPUID_1H_EBX_APIC_ID_SPACE(x) ((x) << 16)
+#define CPUID_1H_EBX_APIC_ID(x) ((x) << 24)
+
 /* [1] Table 3-10. More on Feature Information Returned in the ECX Register */
 #define CPUID_1H_ECX_SSE3 BIT(0)
 #define CPUID_1H_ECX_PCLMULQDQ BIT(1)
@@ -68,6 +72,7 @@
 #define CPUID_1H_EDX_SSE1 BIT(25)
 #define CPUID_1H_EDX_SSE2 BIT(26)
 #define CPUID_1H_EDX_SELF_SNOOP BIT(27)
+#define CPUID_1H_EDX_HTT BIT(28)
 
 /* [1] Table 3-8. Information Returned by CPUID Instruction */
 #define CPUID_7H_EAX_MAX_SUBLEAF 0
@@ -149,9 +154,11 @@
     CPUID_1H_EDX_TSC | \
     CPUID_1H_EDX_MSR | \
     CPUID_1H_EDX_PAE | \
+    CPUID_1H_EDX_MCE | \
     CPUID_1H_EDX_CX8 | \
     CPUID_1H_EDX_APIC | \
     CPUID_1H_EDX_PGE | \
+    CPUID_1H_EDX_MCA | \
     CPUID_1H_EDX_CMOV | \
     CPUID_1H_EDX_PSE36 | \
     CPUID_1H_EDX_CLFLUSH | \
@@ -159,9 +166,7 @@
     CPUID_1H_EDX_FXSR | \
     CPUID_1H_EDX_SSE1 | \
     CPUID_1H_EDX_SSE2 | \
-    CPUID_1H_EDX_SELF_SNOOP | \
-    CPUID_1H_EDX_MCE | \
-    CPUID_1H_EDX_MCA \
+    CPUID_1H_EDX_SELF_SNOOP \
 )
 
 /* No:

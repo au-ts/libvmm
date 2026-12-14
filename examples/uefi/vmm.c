@@ -136,7 +136,7 @@ void init(void)
         return;
     }
 
-    guest_start_reset_state();
+    guest_local_start_reset_state();
 }
 
 void notified(microkit_channel ch)

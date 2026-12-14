@@ -10,6 +10,7 @@
 #include <libvmm/guest.h>
 #include <libvmm/guest_ram.h>
 #include <libvmm/util/util.h>
+#include <libvmm/arch/x86_64/guest_local.h>
 #include <libvmm/arch/x86_64/vmcs.h>
 #include <libvmm/arch/x86_64/vcpu.h>
 
@@ -33,7 +34,7 @@ static bool pt_page_size(uint64_t pte)
 
 bool gva_to_gpa(size_t vcpu_id, uint64_t gva, uint64_t *gpa, size_t *bytes_remaining)
 {
-    if (!guest_paging_on()) {
+    if (!guest_local_paging_on()) {
         *gpa = gva;
         *bytes_remaining = 0x1000 - (gva & 0xfff);
         return true;

@@ -113,7 +113,6 @@ void init(void)
         .pci_init.mmio_aperature_size = 0, /* Disable the virtual PCI bus */
         .num_vcpus = 1,
 #if defined(CONFIG_ARCH_X86_64)
-        .bsp = true,
         .host_tsc_hz = tsc_hz_from_bootinfo(tsc_bootinfo_vaddr),
 #elif defined(CONFIG_ARCH_ARM)
         .gic_dist_gpa = GUEST_GIC_DIST_GPA,
@@ -147,6 +146,16 @@ void init(void)
 
     if (!dsdt_aml_size) {
         LOG_VMM_ERR("DSDT AML image is empty\n");
+        return;
+    }
+
+    arch_guest_local_init_t local_args = {
+        .bsp = true,
+        .index = 0,
+    };
+
+    if (!guest_local_init(local_args)) {
+        LOG_VMM_ERR("Failed to initialise guest VCPU\n");
         return;
     }
 
@@ -186,8 +195,8 @@ void init(void)
         return;
     }
 
-    guest_start_long_mode(linux_setup.kernel_entry_gpa, linux_setup.pml4_gpa, linux_setup.gdt_gpa,
-                          linux_setup.gdt_limit, &initial_regs);
+    guest_local_start_long_mode(linux_setup.kernel_entry_gpa, linux_setup.pml4_gpa, linux_setup.gdt_gpa,
+                                linux_setup.gdt_limit, &initial_regs);
 #else
     size_t dtb_size = _guest_dtb_image_end - _guest_dtb_image;
     if (!dtb_size) {
