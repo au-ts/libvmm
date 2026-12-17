@@ -6,10 +6,13 @@
 # Snippet to build libvmm.a, to be included in a full-system Makefile.
 #
 
-ifeq ($(strip $(SDDF)),)
-    $(error libvmm needs the location of the SDDF for utilities, custom libc and to build virtIO components)
+ifndef SDDF_MK_INCLUDED
+    SDDF_MK_INCLUDED := 1
+    ifeq ($(strip $(SDDF)),)
+        $(error libvmm needs the location of the sDDF for utilities, custom libc and to build virtIO components)
+    endif
+    include $(SDDF)/tools/make/sddf.mk
 endif
-include ${SDDF}/tools/make/sddf.mk
 
 LIBVMM_DIR :=  $(abspath $(dir $(lastword ${MAKEFILE_LIST})))
 
