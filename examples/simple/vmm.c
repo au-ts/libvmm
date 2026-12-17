@@ -104,6 +104,25 @@ uintptr_t guest_ram_vaddr;
 seL4_BootInfoHeader *tsc_bootinfo_vaddr;
 #endif
 
+#if defined(CONFIG_ARCH_AARCH64)
+/* Load the guest's images and start it, at first and on each restart. */
+static bool guest_boot(void)
+{
+    size_t kernel_size = _guest_kernel_image_end - _guest_kernel_image;
+    size_t dtb_size = _guest_dtb_image_end - _guest_dtb_image;
+    size_t initrd_size = _guest_initrd_image_end - _guest_initrd_image;
+    uintptr_t kernel_pc = linux_setup_images((uintptr_t)_guest_kernel_image, kernel_size, (uintptr_t)_guest_dtb_image,
+                                             GUEST_DTB_GPA, dtb_size, (uintptr_t)_guest_initrd_image,
+                                             GUEST_INIT_RAM_DISK_GPA, initrd_size);
+    if (!kernel_pc) {
+        LOG_VMM_ERR("Failed to initialise guest images\n");
+        return false;
+    }
+
+    return guest_start(kernel_pc, GUEST_DTB_GPA, GUEST_INIT_RAM_DISK_GPA);
+}
+#endif
+
 void init(void)
 {
     /* Initialise the VMM, the VCPU(s), and start the guest */
@@ -195,14 +214,6 @@ void init(void)
         return;
     }
 
-    uintptr_t kernel_pc = linux_setup_images((uintptr_t)_guest_kernel_image, kernel_size, (uintptr_t)_guest_dtb_image,
-                                             GUEST_DTB_GPA, dtb_size, (uintptr_t)_guest_initrd_image,
-                                             GUEST_INIT_RAM_DISK_GPA, initrd_size);
-    if (!kernel_pc) {
-        LOG_VMM_ERR("Failed to initialise guest images\n");
-        return;
-    }
-
 #if defined(BOARD_zcu102)
     /* Initialise the SMC SIP Handler */
     if (!smc_register_sip_handler(smc_sip_forward)) {
@@ -216,8 +227,9 @@ void init(void)
         return;
     }
 
-    /* Finally start the guest */
-    guest_start(kernel_pc, GUEST_DTB_GPA, GUEST_INIT_RAM_DISK_GPA);
+    /* Let the guest reboot, then start it */
+    guest_register_restart_handler(guest_boot);
+    guest_boot();
 #endif
 }
 
