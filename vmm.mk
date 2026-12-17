@@ -25,6 +25,7 @@ AARCH64_FILES := src/arch/aarch64/fault.c \
 		 src/arch/aarch64/vcpu.c \
 		 src/arch/aarch64/virq.c \
 		 src/arch/aarch64/guest.c \
+		 src/arch/aarch64/idle.c \
 		 src/arch/aarch64/vgic/vgic.c \
 		 src/arch/aarch64/vgic/vgic_v2.c \
 		 src/arch/aarch64/vgic/vgic_v3.c \

@@ -116,6 +116,7 @@ void guest_stop()
 {
     LOG_VMM("Stopping guest\n");
     microkit_vcpu_stop(GUEST_BOOT_VCPU_ID);
+    vcpu_idle_forget(GUEST_BOOT_VCPU_ID);
     LOG_VMM("Stopped guest\n");
 }
 

@@ -69,6 +69,17 @@ bool vgic_handle_fault_maintenance(size_t vcpu_id)
     return success;
 }
 
+bool vgic_vcpu_has_pending_irq(size_t vcpu_id)
+{
+    vgic_vcpu_t *vgic_vcpu = get_vgic_vcpu(&vgic, vcpu_id);
+    for (int i = 0; i < ARRAY_SIZE(vgic_vcpu->lr_shadow); i++) {
+        if (vgic_vcpu->lr_shadow[i].virq != VIRQ_INVALID) {
+            return true;
+        }
+    }
+    return vgic_vcpu->irq_queue.head != vgic_vcpu->irq_queue.tail;
+}
+
 bool vgic_handle_fault_dist(size_t vcpu_id, size_t offset, size_t fsr, seL4_UserContext *regs, void *data)
 {
     bool success = false;
