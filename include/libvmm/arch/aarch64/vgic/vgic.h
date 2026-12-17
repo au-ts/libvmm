@@ -50,6 +50,8 @@ void vgic_init(uint64_t gic_dist_gpa);
 #elif defined(GIC_V3)
 void vgic_init(uint64_t gic_dist_gpa, uint64_t gic_redist_gpa);
 #endif
+void vgic_reset(void);
+void vgic_reset_registers(void);
 
 bool vgic_handle_fault_maintenance(size_t vcpu_id);
 
