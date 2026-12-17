@@ -112,6 +112,12 @@ static void vgic_dist_reset(struct gic_dist_map *gic_dist)
     gic_dist->component_id[3] = 0x000000b1; /* RO */
 }
 
+void vgic_reset_registers(void)
+{
+    memset(vgic.registers, 0, sizeof(struct gic_dist_map));
+    vgic_dist_reset(vgic_get_dist(vgic.registers));
+}
+
 void vgic_init(uint64_t gic_dist_gpa)
 {
     assert(gic_dist_gpa);

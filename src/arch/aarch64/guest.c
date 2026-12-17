@@ -6,6 +6,7 @@
 #include <string.h>
 #include <microkit.h>
 #include <libvmm/libvmm.h>
+#include <libvmm/arch/aarch64/vgic/vgic.h>
 
 /* Document referenced:
  * https://www.kernel.org/doc/Documentation/arm64/booting.txt
@@ -119,25 +120,34 @@ void guest_stop()
     LOG_VMM("Stopped guest\n");
 }
 
-bool guest_restart(uintptr_t guest_ram_vaddr, size_t guest_ram_size)
+static guest_restart_fn_t guest_restart_handler;
+
+void guest_register_restart_handler(guest_restart_fn_t handler)
 {
-    LOG_VMM("Attempting to restart guest\n");
-    // First, stop the guest
-    microkit_vcpu_stop(GUEST_BOOT_VCPU_ID);
-    LOG_VMM("Stopped guest\n");
-    // Then, we need to clear all of RAM
-    LOG_VMM("Clearing guest RAM\n");
-    memset((char *)guest_ram_vaddr, 0, guest_ram_size);
-    // Copy back the images into RAM
-    // bool success = guest_init_images();
-    // if (!success) {
-    //     LOG_VMM_ERR("Failed to initialise guest images\n");
-    //     return false;
-    // }
-    vcpu_reset(GUEST_BOOT_VCPU_ID);
-    // Now we need to re-initialise all the VMM state
-    // vmm_init();
-    // linux_start(GUEST_BOOT_VCPU_ID, kernel_pc, GUEST_DTB_VADDR, GUEST_INIT_RAM_DISK_VADDR);
-    LOG_VMM("Restarted guest\n");
-    return true;
+    guest_restart_handler = handler;
+}
+
+bool guest_restart(void)
+{
+    if (!guest_restart_handler) {
+        LOG_VMM_ERR("cannot restart guest, no restart handler registered\n");
+        return false;
+    }
+
+    LOG_VMM("Restarting guest\n");
+    for (size_t i = 0; i < guest.num_vcpus; i++) {
+        microkit_vcpu_stop(i);
+        vcpu_set_on(i, false);
+        vcpu_reset(i);
+    }
+
+    int num_regions;
+    struct guest_ram_region *regions = guest_ram_get_regions(&num_regions);
+    for (int i = 0; i < num_regions; i++) {
+        memset(regions[i].vmm_vaddr, 0, regions[i].size);
+    }
+
+    vgic_reset();
+
+    return guest_restart_handler();
 }

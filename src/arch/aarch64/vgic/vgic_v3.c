@@ -256,6 +256,15 @@ struct gic_redist_map redist[GUEST_MAX_NUM_VCPUS];
 struct gic_redist_sgi_ppi_map redist_sgi_ppi[GUEST_MAX_NUM_VCPUS];
 vgic_reg_t vgic_regs;
 
+void vgic_reset_registers(void)
+{
+    for (int vcpu = 0; vcpu < guest.num_vcpus; vcpu++) {
+        vgic_redist_reset(&redist[vcpu], vcpu, vcpu == guest.num_vcpus - 1);
+        vgic_redist_sgi_ppi_reset(&redist_sgi_ppi[vcpu]);
+    }
+    vgic_dist_reset(&dist);
+}
+
 void vgic_init(uint64_t gic_dist_gpa, uint64_t gic_redist_gpa)
 {
     assert(gic_dist_gpa);
