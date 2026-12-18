@@ -142,6 +142,7 @@ static bool vgic_handle_fault_redist_write(size_t vcpu_id, vgic_t *vgic, uint64_
             int irq;
             irq = CTZ(data);
             data &= ~(1U << irq);
+            /* Delivers an SGI/PPI that became pending while disabled */
             vgic_dist_enable_irq(vgic, target_vcpu_id, irq);
         }
         break;

@@ -212,7 +212,14 @@ static bool vgic_dist_set_pending_irq(vgic_t *vgic, size_t vcpu_id, int irq)
     set_pending(vgic, virq_data->virq, true, vcpu_id);
 
     if (!is_enabled(vgic, irq, vcpu_id)) {
-        /* A disabled IRQ stays pending and is delivered once enabled. */
+        /*
+         * A disabled IRQ stays pending and is delivered once enabled, as a GIC
+         * does: "Disabling an interrupt only disables the forwarding of the
+         * interrupt from the Distributor to any CPU interface. It does not
+         * prevent the interrupt from changing state, for example becoming
+         * pending" (GICv2 IHI 0048B.b, 4.3.5 GICD_ISENABLERn, page 4-94).
+         * https://documentation-service.arm.com/static/5f8ff196f86e16515cdbf969#page=94
+         */
         LOG_DIST("IRQ %d is not enabled, keeping it pending\n", irq);
         return true;
     }
