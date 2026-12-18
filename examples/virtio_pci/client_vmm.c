@@ -14,6 +14,10 @@
 #include <sddf/network/queue.h>
 #include <sddf/network/config.h>
 #include <sddf/util/printf.h>
+#if defined(CONFIG_ARCH_AARCH64)
+#include <sddf/timer/client.h>
+#include <sddf/timer/config.h>
+#endif
 #include "guest_arch_init.h"
 
 /* Data from Acacia */
@@ -21,6 +25,32 @@ __attribute__((__section__(".serial_client_config"))) serial_client_config_t ser
 __attribute__((__section__(".blk_client_config"))) blk_client_config_t blk_config;
 __attribute__((__section__(".net_client_config"))) net_client_config_t net_config;
 __attribute__((__section__(".vmm_config"))) vmm_config_t vmm_config;
+
+#if defined(CONFIG_ARCH_AARCH64)
+__attribute__((__section__(".timer_client_config"))) timer_client_config_t timer_config;
+
+/* Longest timeout we ask for, so that the timer driver's deadline cannot overflow */
+#define WAKEUP_MAX_NS (1ull << 62)
+
+/*
+ * Ask the sDDF timer to notify us once the physical counter reaches `counter`,
+ * so that we can wake an idle vCPU whose virtual timer is then due. The
+ * timeout is rounded up, so that we are never notified early.
+ */
+static void wakeup_timer_set(uint64_t counter)
+{
+    uint64_t now, freq;
+    asm volatile("isb; mrs %0, cntpct_el0" : "=r"(now));
+    asm volatile("mrs %0, cntfrq_el0" : "=r"(freq));
+
+    uint64_t ticks = counter > now ? counter - now : 0;
+    uint64_t ns = WAKEUP_MAX_NS;
+    if (ticks / freq < WAKEUP_MAX_NS / NS_IN_S) {
+        ns = (ticks / freq) * NS_IN_S + ((ticks % freq) * NS_IN_S + freq - 1) / freq;
+    }
+    sddf_timer_set_timeout(timer_config.driver_id, ns ? ns : 1);
+}
+#endif
 
 /* sDDF data */
 serial_queue_handle_t serial_rx_queue;
@@ -42,6 +72,9 @@ void init(void)
     assert(blk_config_check_magic(&blk_config));
     assert(vmm_config_check_magic(&vmm_config));
     assert(net_config_check_magic(&net_config));
+#if defined(CONFIG_ARCH_AARCH64)
+    assert(timer_config_check_magic(&timer_config));
+#endif
 
     /* Initialise the VMM and the VCPU */
     LOG_VMM("starting \"%s\"\n", microkit_name);
@@ -51,6 +84,14 @@ void init(void)
         LOG_VMM_ERR("Failed to initialise guest\n");
         return;
     }
+
+#if defined(CONFIG_ARCH_AARCH64)
+    /* Suspend the vCPU while it is idle instead of letting it spin on WFI */
+    if (!vcpu_idle_init(wakeup_timer_set)) {
+        LOG_VMM_ERR("Failed to initialise idle vCPU sleeping\n");
+        return;
+    }
+#endif
 
     /* Initialise sDDF Block subsystem. */
     blk_queue_init(&blk_queue, blk_config.virt.req_queue.vaddr, blk_config.virt.resp_queue.vaddr,
@@ -95,6 +136,10 @@ void notified(microkit_channel ch)
         virtio_blk_handle_resp(&virtio_blk);
     } else if (ch == net_config.rx.id) {
         virtio_net_handle_rx(&virtio_net);
+#if defined(CONFIG_ARCH_AARCH64)
+    } else if (ch == timer_config.driver_id) {
+        vcpu_idle_poll();
+#endif
     } else {
         LOG_VMM_ERR("Unexpected channel, ch: 0x%x\n", ch);
     }

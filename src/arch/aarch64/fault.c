@@ -10,6 +10,7 @@
 #include <libvmm/vcpu.h>
 #include <libvmm/arch/aarch64/cpuif.h>
 #include <libvmm/arch/aarch64/hsr.h>
+#include <libvmm/arch/aarch64/idle.h>
 #include <libvmm/arch/aarch64/smc.h>
 #include <libvmm/arch/aarch64/fault.h>
 #include <libvmm/arch/aarch64/vgic/vgic.h>
@@ -290,8 +291,14 @@ bool fault_handle_vcpu_exception(size_t vcpu_id)
     case HSR_SMC_64_EXCEPTION:
         return smc_handle(vcpu_id, hsr);
     case HSR_WFx_EXCEPTION:
-        // If we get a WFI exception, we just do nothing in the VMM.
-        return fault_advance_vcpu(vcpu_id, &regs, SEL4_USER_CONTEXT_SIZE);
+        if (!fault_advance_vcpu(vcpu_id, &regs, SEL4_USER_CONTEXT_SIZE)) {
+            return false;
+        }
+        /* A WFI (not WFE, which waits for events rather than interrupts) may sleep. */
+        if ((hsr & HSR_WFx_TI_MASK) == HSR_WFx_TI_WFI) {
+            vcpu_idle_wfi(vcpu_id);
+        }
+        return true;
     case HSR_SYSREG_64_EXCEPTION:
         return handle_sysreg_64_fault(vcpu_id, hsr, &regs);
     default:

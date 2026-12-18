@@ -150,13 +150,16 @@ def generate(
     )
     blk.add_client(libvmm_vm.vmm, partition_number=partition)
 
-    # Timer subsystem (Maaxboard specific as its blk driver needs a timer)
-    if board.name == "maaxboard":
+    # Timer subsystem, for the VMM to wake its idle vCPU on Arm, and for
+    # Maaxboard's blk driver
+    if not Arch.is_x86(board.arch):
         timer = sDDFTimer(sdf, board.timer.compatible, board.timer.node_path)
-        timer.add_client(blk.driver)
+        timer.add_client(libvmm_vm.vmm)
+        if board.name == "maaxboard":
+            timer.add_client(blk.driver)
 
     # x86 specific stuff
-    elif board.name == "x86_64_generic_vtx":
+    if board.name == "x86_64_generic_vtx":
         x86_virtio_net(sdf, ethernet.driver)
         x86_virtio_blk(sdf, blk.driver)
 
