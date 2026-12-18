@@ -24,24 +24,24 @@
 #define SCTLR_EL1_NATIVE   (SCTLR_EL1 | SCTLR_EL1_C | SCTLR_EL1_I | SCTLR_EL1_UCI)
 #define SCTLR_DEFAULT      SCTLR_EL1_NATIVE
 
-extern guest_t guest;
+extern guest_t *guest;
 
 bool vcpu_is_on(size_t vcpu_id)
 {
-    if (vcpu_id >= guest.num_vcpus) {
+    if (vcpu_id >= guest->num_vcpus) {
         return false;
     }
 
-    return guest.vcpu_on_state[vcpu_id];
+    return guest->vcpu_on_state[vcpu_id];
 }
 
 void vcpu_set_on(size_t vcpu_id, bool on)
 {
-    if (vcpu_id >= guest.num_vcpus) {
+    if (vcpu_id >= guest->num_vcpus) {
         return;
     }
 
-    guest.vcpu_on_state[vcpu_id] = on;
+    guest->vcpu_on_state[vcpu_id] = on;
 }
 
 void vcpu_reset(size_t vcpu_id)

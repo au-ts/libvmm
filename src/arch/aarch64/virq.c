@@ -9,7 +9,7 @@
 #include <libvmm/arch/aarch64/vgic/vgic.h>
 #include <libvmm/arch/aarch64/vgic/virq.h>
 
-extern guest_t guest;
+extern guest_t *guest;
 
 /* Maps Microkit channel numbers with registered vIRQ */
 irq_routing_info_t virq_passthrough_map[MAX_PASSTHROUGH_IRQ] = { 0 };
@@ -64,7 +64,7 @@ bool virq_controller_init(uint64_t gic_dist_gpa, uint64_t gic_redist_gpa)
     }
 #endif
 
-    for (int vcpu = 0; vcpu < guest.num_vcpus; vcpu++) {
+    for (int vcpu = 0; vcpu < guest->num_vcpus; vcpu++) {
         success = vgic_register_irq(vcpu, PPI_VTIMER_IRQ, &vppi_event_ack, NULL);
         if (!success) {
             LOG_VMM_ERR("Failed to register vCPU virtual timer IRQ: 0x%x\n", PPI_VTIMER_IRQ);

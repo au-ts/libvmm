@@ -301,6 +301,8 @@ struct fadt {
 
 ////////////////////////////////////////
 
+bool pm_register_pio_handler();
+
 size_t facs_build(struct facs *facs);
 size_t madt_build(struct madt *madt);
 size_t hpet_build(struct hpet *hpet);

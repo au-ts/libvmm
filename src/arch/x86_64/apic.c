@@ -5,13 +5,16 @@
  */
 
 #include <microkit.h>
+#include <libvmm/guest.h>
 #include <libvmm/util/util.h>
 #include <libvmm/arch/x86_64/apic.h>
 #include <libvmm/arch/x86_64/guest_time.h>
 #include <libvmm/arch/x86_64/fault.h>
 #include <libvmm/arch/x86_64/vcpu.h>
 #include <libvmm/arch/x86_64/vmcs.h>
-#include <libvmm/guest.h>
+#include <libvmm/arch/x86_64/guest_local.h>
+#include <libvmm/arch/x86_64/guest_shared.h>
+#include <libvmm/util/atomic.h>
 #include <sel4/arch/vmenter.h>
 #include <sddf/util/util.h>
 #include <sddf/timer/client.h>
@@ -55,6 +58,7 @@ char lapic_regs[LAPIC_REG_BLOCK_SIZE];
 #define LOG_APIC(...) do{}while(0)
 #endif
 
+extern guest_local_t guest_local;
 extern uintptr_t guest_apicv_hva;
 extern struct ioapic_regs ioapic_regs;
 
@@ -340,6 +344,7 @@ static void lapic_write_eoi(void)
     int isr_reg_off = REG_LAPIC_ISR_0 + (isr_n * IRR_ISR_MULTIPLIER);
     lapic_write_reg(isr_reg_off, lapic_read_reg(isr_reg_off) & ~BIT(isr_idx));
 
+    // @chino revisit this
     for (int i = 0; i < IOAPIC_NUM_PINS; i++) {
         if (ioapic_regs.virq_handle_map[i].valid) {
             uint8_t candidate_vector = ioapic_pin_to_vector(0, i);
@@ -366,7 +371,7 @@ static void lapic_write_eoi(void)
 
     int next_irq_vector = get_next_eligible_irq_vector();
     if (next_irq_vector != -1) {
-        inject_lapic_irq(GUEST_BOOT_VCPU_ID, next_irq_vector);
+        lapic_inject_irq(next_irq_vector);
     }
 }
 
@@ -689,8 +694,8 @@ bool lapic_write_fault_handle(uint64_t offset, uint32_t data)
     return true;
 }
 
-bool ioapic_fault_handle(seL4_VCPUContext *vctx, uint64_t offset, seL4_Word qualification,
-                         decoded_instruction_ret_t decoded_ins)
+bool ioapic_fault_handle(size_t vcpu_id, size_t offset, size_t qualification, decoded_instruction_ret_t decoded_ins,
+                         seL4_VCPUContext *vctx, void *cookie)
 {
     if (ept_fault_is_read(qualification)) {
         LOG_APIC("handling I/O APIC read at MMIO offset 0x%lx\n", offset);
@@ -802,15 +807,8 @@ bool ioapic_fault_handle(seL4_VCPUContext *vctx, uint64_t offset, seL4_Word qual
     return true;
 }
 
-static bool inject_lapic_irq(size_t vcpu_id, uint8_t vector)
+bool lapic_inject_irq(uint8_t vector)
 {
-    assert(vcpu_id == 0);
-
-    if (vector < MIN_VECTOR) {
-        /* Architecturally reserved vector. */
-        return false;
-    }
-
     if (!(lapic_read_reg(REG_LAPIC_SVR) & BIT(8))) {
         /* [1] "Figure 12-23. Spurious-Interrupt Vector Register (SVR)"
          * APIC Software Disable bit */
@@ -839,6 +837,28 @@ static bool inject_lapic_irq(size_t vcpu_id, uint8_t vector)
     return true;
 }
 
+static bool inject_lapic_irq(size_t vcpu_id, uint8_t vector)
+{
+    if (vector < MIN_VECTOR) {
+        /* Architecturally reserved vector. */
+        return false;
+    }
+
+    if (vcpu_id != guest_local.index) {
+        /* Notify the other vCPU */
+        int i = vector / 64;
+        int j = vector % 64;
+        uint64_t before = ATOMIC_FETCH_OR(&guest_shared_get_local(vcpu_id)->irr[i], 1ul << j, __ATOMIC_SEQ_CST);
+        if (!(before & (1ul << j))) {
+            guest_shared_notify_local(vcpu_id);
+        }
+
+        return true;
+    }
+
+    return lapic_inject_irq(vector);
+}
+
 static bool inject_ioapic_irq(int ioapic, int pin)
 {
     /* Check if the irq line is masked. */
@@ -848,6 +868,11 @@ static bool inject_ioapic_irq(int ioapic, int pin)
 
     // @billn sus revisit delivery mode 1 for multiple vcpu
     uint8_t delivery_mode = (ioapic_regs.ioredtbl[pin] >> 8) & 0x7;
+    if (delivery_mode == 1) {
+        LOG_VMM_ERR("unsupported lowest priority I/O APIC delivery mode for injection on pin %d, mode 0x%x\n", pin,
+                    delivery_mode);
+        assert(false);
+    }
     if (delivery_mode != 0 && delivery_mode != 1) {
         LOG_VMM_ERR("unknown I/O APIC delivery mode for injection on pin %d, mode 0x%x\n", pin, delivery_mode);
         assert(false);
@@ -904,8 +929,12 @@ static bool inject_ioapic_irq(int ioapic, int pin)
     }
 #endif
 
-    // @billn need to read cpu id from redirection register, revisit for multi vcpu
-    return inject_lapic_irq(0, vector);
+    if (delivery_mode == 0) {
+        uint8_t apic_id = (ioapic_regs.ioredtbl[pin] >> 56) & 0xff;
+        return inject_lapic_irq(apic_id, vector);
+    } else {
+        return false;
+    }
 }
 
 bool ioapic_assert_pin(int ioapic, int pin, bool assert)

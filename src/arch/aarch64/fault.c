@@ -7,7 +7,7 @@
 
 #include <libvmm/util/util.h>
 #include <libvmm/tcb.h>
-#include <libvmm/vcpu.h>
+#include <libvmm/arch/aarch64/vcpu.h>
 #include <libvmm/arch/aarch64/cpuif.h>
 #include <libvmm/arch/aarch64/hsr.h>
 #include <libvmm/arch/aarch64/smc.h>

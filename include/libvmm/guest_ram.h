@@ -43,5 +43,5 @@ struct guest_ram_region *guest_ram_get_regions(int *num_regions_ret);
 #if defined(CONFIG_ARCH_X86_64)
 /* Convert guest virtual address to guest physical address. `bytes_remaining` will
  * contain number of bytes to page boundary. */
-bool gva_to_gpa(size_t vcpu_id, uint64_t gva, uint64_t *gpa, size_t *bytes_remaining);
+bool gva_to_gpa(uint64_t gva, uint64_t *gpa, size_t *bytes_remaining);
 #endif

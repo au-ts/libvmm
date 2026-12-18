@@ -7,7 +7,6 @@
 #include <stdbool.h>
 #include <string.h>
 
-#include <libvmm/vcpu.h>
 #include <libvmm/guest_ram.h>
 #include <libvmm/guest.h>
 #include <libvmm/util/util.h>
@@ -438,7 +437,7 @@ void vcpu_exit_prepare_resume(uint64_t rip_additive)
     vcpu_fault_state.valid = false;
 }
 
-void vcpu_print_regs(size_t vcpu_id)
+void vcpu_print_regs()
 {
     seL4_Word cppc = microkit_mr_get(SEL4_VMENTER_CALL_CONTROL_PPC_MR);
     seL4_Word irq_info = microkit_mr_get(SEL4_VMENTER_CALL_INTERRUPT_INFO_MR);
@@ -450,8 +449,8 @@ void vcpu_print_regs(size_t vcpu_id)
     seL4_Word interruptability = microkit_mr_get(SEL4_VMENTER_FAULT_GUEST_INT_MR);
     seL4_Word cr3 = microkit_mr_get(SEL4_VMENTER_FAULT_CR3_MR);
 
-    seL4_Word rip = microkit_vcpu_x86_read_vmcs(vcpu_id, VMX_GUEST_RIP);
-    seL4_Word rsp = microkit_vcpu_x86_read_vmcs(vcpu_id, VMX_GUEST_RSP);
+    seL4_Word rip = microkit_vcpu_x86_read_vmcs(GUEST_BOOT_VCPU_ID, VMX_GUEST_RIP);
+    seL4_Word rsp = microkit_vcpu_x86_read_vmcs(GUEST_BOOT_VCPU_ID, VMX_GUEST_RSP);
 
     seL4_Word eax = microkit_mr_get(SEL4_VMENTER_FAULT_EAX);
     seL4_Word ebx = microkit_mr_get(SEL4_VMENTER_FAULT_EBX);
@@ -472,7 +471,7 @@ void vcpu_print_regs(size_t vcpu_id)
 
     seL4_Word efer = microkit_vcpu_x86_read_vmcs(GUEST_BOOT_VCPU_ID, VMX_GUEST_EFER);
 
-    LOG_VMM("dumping VCPU (ID 0x%lx) registers:\n", vcpu_id);
+    LOG_VMM("dumping VCPU (ID 0x%lx) registers:\n", 0ul);
     LOG_VMM("    vm primary processor control = 0x%lx\n", cppc);
     LOG_VMM("    vm enter irq = 0x%lx\n", irq_info);
     LOG_VMM("    fault reason = 0x%lx (%s)\n", f_reason, fault_to_string(f_reason));
@@ -481,7 +480,7 @@ void vcpu_print_regs(size_t vcpu_id)
     LOG_VMM("    guest physical addr = 0x%lx\n", g_p_addr);
     LOG_VMM("    rflags = 0x%lx\n", rflags);
     LOG_VMM("    interruptability = 0x%lx\n", interruptability);
-    LOG_VMM("    cr0 = 0x%lx\n", microkit_vcpu_x86_read_vmcs(vcpu_id, VMX_GUEST_CR0));
+    LOG_VMM("    cr0 = 0x%lx\n", microkit_vcpu_x86_read_vmcs(GUEST_BOOT_VCPU_ID, VMX_GUEST_CR0));
     LOG_VMM("    cr3 = 0x%lx\n", cr3);
     LOG_VMM("    cr4 = 0x%lx\n", microkit_vcpu_x86_read_vmcs(GUEST_BOOT_VCPU_ID, VMX_GUEST_CR4));
     LOG_VMM("    efer = 0x%lx\n", efer);
@@ -506,15 +505,15 @@ void vcpu_print_regs(size_t vcpu_id)
     LOG_VMM("=========================\n");
 }
 
-void vcpu_print_instruction(size_t vcpu_id)
+void vcpu_print_instruction()
 {
     seL4_Word ins_len = microkit_mr_get(SEL4_VMENTER_FAULT_INSTRUCTION_LEN_MR);
-    seL4_Word rip = microkit_vcpu_x86_read_vmcs(vcpu_id, VMX_GUEST_RIP);
+    seL4_Word rip = microkit_vcpu_x86_read_vmcs(GUEST_BOOT_VCPU_ID, VMX_GUEST_RIP);
 
     LOG_VMM("faulting instruction:\n");
     for (int i = 0; i < ins_len; i++) {
         uint64_t gpa, unused;
-        if (!gva_to_gpa(vcpu_id, rip + i, &gpa, &unused)) {
+        if (!gva_to_gpa(rip + i, &gpa, &unused)) {
             LOG_VMM_ERR("failed to fetch faulting instruction\n");
             return;
         }

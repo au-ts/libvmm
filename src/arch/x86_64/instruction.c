@@ -83,6 +83,7 @@ bool mem_write_get_data(decoded_instruction_ret_t decoded_ins, size_t ept_fault_
         return false;
     }
 
+    // @chino check this later
     switch (decoded_ins.type) {
     case INSTRUCTION_MEMORY:
         if (ept_fault_is_read(ept_fault_qualification)) {
@@ -289,12 +290,12 @@ void debug_print_instruction(decoded_instruction_ret_t decode_result)
     }
 }
 
-decoded_instruction_ret_t decode_instruction(size_t vcpu_id, seL4_Word rip)
+decoded_instruction_ret_t decode_instruction(seL4_Word rip)
 {
     uint8_t instruction_buf[X86_MAX_INSTRUCTION_LENGTH];
     uint64_t rip_gpa;
     size_t bytes_remaining;
-    if (!gva_to_gpa(vcpu_id, rip, &rip_gpa, &bytes_remaining)) {
+    if (!gva_to_gpa(rip, &rip_gpa, &bytes_remaining)) {
         LOG_VMM_ERR("failed to translate guest RIP 0x%lx to GPA\n", rip);
         return (decoded_instruction_ret_t) { .type = INSTRUCTION_DECODE_FAIL, .decoded = {} };
     }
@@ -498,7 +499,7 @@ decoded_instruction_ret_t decode_instruction(size_t vcpu_id, seL4_Word rip)
         for (int i = 0; i < X86_MAX_INSTRUCTION_LENGTH; i++) {
             LOG_VMM_ERR("instruction byte: 0x%x\n", instruction_buf[i]);
         }
-        vcpu_print_regs(0);
+        vcpu_print_regs();
     }
 
     memcpy(&ret.raw, instruction_vaddr, X86_MAX_INSTRUCTION_LENGTH);

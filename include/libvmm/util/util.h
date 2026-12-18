@@ -20,6 +20,7 @@
 #define SEL4_USER_CONTEXT_SIZE (sizeof(seL4_UserContext) / sizeof(seL4_Word))
 
 #define CTZ(x) __builtin_ctz(x)
+#define CTZL(x) __builtin_ctzl(x)
 
 #if __STDC_VERSION__ >= 201112L && !defined(__cplusplus)
 #define static_assert _Static_assert

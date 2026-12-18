@@ -11,7 +11,6 @@
 #include <libvmm/guest.h>
 #include <libvmm/guest_ram.h>
 #include <libvmm/tcb.h>
-#include <libvmm/vcpu.h>
 #include <libvmm/virq.h>
 #include <libvmm/pci.h>
 
@@ -23,6 +22,7 @@
 #include <libvmm/uefi/fw_cfg.h>
 
 #if defined(CONFIG_ARCH_ARM)
+#include <libvmm/arch/aarch64/vcpu.h>
 #include <libvmm/arch/aarch64/linux.h>
 #include <libvmm/arch/aarch64/fault.h>
 #include <libvmm/arch/aarch64/smc.h>

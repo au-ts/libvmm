@@ -6,12 +6,13 @@
 #include <string.h>
 #include <stddef.h>
 #include <stdbool.h>
+#include <libvmm/guest.h>
 #include <libvmm/virq.h>
 #include <libvmm/util/util.h>
 #include <libvmm/arch/x86_64/ioports.h>
 #include <libvmm/arch/x86_64/fault.h>
-#include <libvmm/arch/x86_64/guest_time.h>
 #include <libvmm/arch/x86_64/cmos.h>
+#include <sddf/util/si_units.h>
 #include <sddf/timer/client.h>
 
 /* Documents referenced:
@@ -61,6 +62,8 @@ struct cmos_state {
 
 static struct cmos_state cmos_state;
 
+extern guest_t *guest;
+
 static bool handle_select_port(size_t qualification, seL4_VCPUContext *vctx)
 {
     if (pio_fault_is_read(qualification)) {
@@ -87,8 +90,9 @@ static uint8_t selected_cmos_port(void)
 
 static void cmos_update_latched_time(void)
 {
-    /* This is kind of a hack, we just set the CMOS time to be equal to the TSC. */
-    cmos_state.latched_abs_seconds = guest_time_tsc_now() / guest_time_tsc_hz();
+    LOG_VMM("read time\n");
+    cmos_state.latched_abs_seconds = sddf_timer_time_now(guest->timer_ch) / NS_IN_S;
+    LOG_VMM("read time end\n");
 }
 
 static uint64_t cmos_absolute_seconds(void)

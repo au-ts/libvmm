@@ -75,7 +75,7 @@ static void pio_string_read_byte(seL4_VCPUContext *vctx, uint8_t data)
     /* If paging is off this is still sound because gva_to_gpa will just return the GVA as GPA. */
     uint64_t gpa;
     size_t bytes_to_pg_boundary;
-    bool translate_success = gva_to_gpa(0, gva, &gpa, &bytes_to_pg_boundary);
+    bool translate_success = gva_to_gpa(gva, &gpa, &bytes_to_pg_boundary);
     if (!translate_success) {
         /* @billn inject PF? */
         LOG_VMM_ERR("GVA 0x%lx to GPA fail\n", gva);

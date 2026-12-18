@@ -11,11 +11,11 @@
 #include <libvmm/guest_ram.h>
 #include <libvmm/util/util.h>
 
-extern guest_t guest;
+extern guest_t *guest;
 
 bool guest_ram_add_region(struct guest_ram_region guest_ram_region)
 {
-    if (guest.guest_ram_regions_len == GUEST_MAX_RAM_REGIONS) {
+    if (guest->guest_ram_regions_len == GUEST_MAX_RAM_REGIONS) {
         LOG_VMM_ERR("bookkeeping array is full\n");
         return false;
     }
@@ -33,9 +33,9 @@ bool guest_ram_add_region(struct guest_ram_region guest_ram_region)
     uint64_t this_gpa_start = guest_ram_region.gpa_start;
     uint64_t this_gpa_end = this_gpa_start + guest_ram_region.size;
 
-    for (int i = 0; i < guest.guest_ram_regions_len; i++) {
-        uint64_t other_start = guest.guest_ram_regions[i].gpa_start;
-        uint64_t other_end = other_start + guest.guest_ram_regions[i].size;
+    for (int i = 0; i < guest->guest_ram_regions_len; i++) {
+        uint64_t other_start = guest->guest_ram_regions[i].gpa_start;
+        uint64_t other_end = other_start + guest->guest_ram_regions[i].size;
         if (ranges_overlap(this_gpa_start, this_gpa_end, other_start, other_end)) {
             LOG_VMM_ERR("guest_ram_add_region(): region [0x%lx..0x%lx) overlaps with existing region [0x%lx..0x%lx)\n",
                         this_gpa_start, this_gpa_end, other_start, other_end);
@@ -43,28 +43,28 @@ bool guest_ram_add_region(struct guest_ram_region guest_ram_region)
         }
     }
 
-    memcpy(&guest.guest_ram_regions[guest.guest_ram_regions_len], &guest_ram_region, sizeof(struct guest_ram_region));
-    guest.guest_ram_regions_len++;
+    memcpy(&guest->guest_ram_regions[guest->guest_ram_regions_len], &guest_ram_region, sizeof(struct guest_ram_region));
+    guest->guest_ram_regions_len++;
 
     return true;
 }
 
 struct guest_ram_region *guest_ram_get_regions(int *num_regions)
 {
-    *num_regions = guest.guest_ram_regions_len;
-    return guest.guest_ram_regions;
+    *num_regions = guest->guest_ram_regions_len;
+    return guest->guest_ram_regions;
 }
 
 void *gpa_to_hva(uint64_t gpa, size_t size)
 {
-    for (int i = 0; i < guest.guest_ram_regions_len; i++) {
-        uint64_t this_region_gpa_start = guest.guest_ram_regions[i].gpa_start;
-        uint64_t this_region_gpa_end = this_region_gpa_start + guest.guest_ram_regions[i].size;
+    for (int i = 0; i < guest->guest_ram_regions_len; i++) {
+        uint64_t this_region_gpa_start = guest->guest_ram_regions[i].gpa_start;
+        uint64_t this_region_gpa_end = this_region_gpa_start + guest->guest_ram_regions[i].size;
         if (gpa >= this_region_gpa_start && gpa < this_region_gpa_end) {
             uint64_t offset = gpa - this_region_gpa_start;
             uint64_t bytes_remaining = this_region_gpa_end - gpa;
             if (size <= bytes_remaining) {
-                return (void *)((uintptr_t)guest.guest_ram_regions[i].vmm_vaddr + offset);
+                return (void *)((uintptr_t)guest->guest_ram_regions[i].vmm_vaddr + offset);
             }
         }
     }

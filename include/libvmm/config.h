@@ -142,6 +142,7 @@ static inline bool vmm_config_fill_guest_init(const vmm_config_t *config, arch_g
     args->gic_dist_gpa = config->gic_dist_gpa;
     args->gic_redist_gpa = config->gic_redist_gpa;
 #elif defined(CONFIG_ARCH_X86)
+    args->num_vcpus = config->num_vcpus;
     args->host_tsc_hz = tsc_hz_from_bootinfo(config->tsc_bootinfo_mr);
 #endif
 

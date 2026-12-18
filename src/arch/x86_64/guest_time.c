@@ -51,7 +51,7 @@ struct guest_timekeeping {
 
 static struct guest_timekeeping guest_timekeeping;
 
-extern guest_t guest;
+extern guest_t *guest;
 
 bool initialise_guest_time(void)
 {
@@ -81,7 +81,7 @@ static inline void guest_time_user_error_check(void)
 uint64_t guest_time_tsc_hz(void)
 {
     guest_time_user_error_check();
-    return guest.host_tsc_hz;
+    return guest->host_tsc_hz;
 }
 
 uint64_t guest_time_tsc_now(void)

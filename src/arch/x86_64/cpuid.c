@@ -24,7 +24,7 @@
 #define CPUID_BRAND_STR_LEN (4 * 4 * 3)
 static const char brand_string[CPUID_BRAND_STR_LEN] = "Trustworthy Systems CPU";
 
-extern guest_t guest;
+extern guest_t *guest;
 extern guest_local_t guest_local;
 
 bool initialise_cpuid(void)
@@ -118,7 +118,7 @@ bool emulate_cpuid(seL4_VCPUContext *vctx)
         // @chino revisit for x2APIC
         /* "Maximum number of addressable IDs for logical processors in this
          * physical package." */
-        vctx->ebx |= CPUID_1H_EBX_APIC_ID_SPACE(guest.num_vcpus);
+        vctx->ebx |= CPUID_1H_EBX_APIC_ID_SPACE(guest->num_vcpus);
 
         vctx->ebx |= CPUID_1H_EBX_APIC_ID(guest_local.index);
 
@@ -131,7 +131,7 @@ bool emulate_cpuid(seL4_VCPUContext *vctx)
         }
 
         /* "If 0, there is only a single logical processor in the package [...]" */
-        if (guest.num_vcpus > 1) {
+        if (guest->num_vcpus > 1) {
             vctx->edx |= CPUID_1H_EDX_HTT;
         }
         break;
@@ -200,15 +200,15 @@ bool emulate_cpuid(seL4_VCPUContext *vctx)
     case 0x15: /* "Time Stamp Counter and Nominal Core Crystal Clock" */
         vctx->eax = 1; /* Making ratio between Crystal and TSC 1-to-1 */
         vctx->ebx = 1;
-        vctx->ecx = guest.host_tsc_hz;
+        vctx->ecx = guest->host_tsc_hz;
         vctx->edx = 0;
         break;
 
     case 0x16: /* "Processor Frequency Information Leaf" */
         /* CPU base, max and bus frequency in MHz */
-        vctx->eax = guest.host_tsc_hz / 1000000;
-        vctx->ebx = guest.host_tsc_hz / 1000000;
-        vctx->ecx = guest.host_tsc_hz / 1000000;
+        vctx->eax = guest->host_tsc_hz / 1000000;
+        vctx->ebx = guest->host_tsc_hz / 1000000;
+        vctx->ecx = guest->host_tsc_hz / 1000000;
         vctx->edx = 0;
         break;
 

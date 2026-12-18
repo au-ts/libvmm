@@ -6,13 +6,18 @@
 
 #include <microkit.h>
 #include <libvmm/libvmm.h>
+#include <libvmm/util/atomic.h>
+#include <libvmm/arch/x86_64/apic.h>
 #include <libvmm/arch/x86_64/cpuid.h>
+#include <libvmm/arch/x86_64/fault.h>
 #include <libvmm/arch/x86_64/guest_local.h>
+#include <libvmm/arch/x86_64/guest_shared.h>
 #include <libvmm/arch/x86_64/msr.h>
 #include <libvmm/arch/x86_64/vmcs.h>
 
 #include <sel4/arch/vmenter.h>
 
+extern guest_t *guest;
 guest_local_t guest_local;
 
 bool guest_local_init(arch_guest_local_init_t init_args)
@@ -31,6 +36,12 @@ bool guest_local_init(arch_guest_local_init_t init_args)
         return false;
     }
 
+    /* Initialise guest time library */
+    if (!initialise_guest_time()) {
+        LOG_VMM_ERR("failed to initialise guest time keeper.\n");
+        return false;
+    }
+
     /* Initialise the virtual Local APIC */
     if (!virq_local_init(init_args.apicv_hva)) {
         LOG_VMM_ERR("Failed to initialise virtual local IRQ controller\n");
@@ -38,6 +49,26 @@ bool guest_local_init(arch_guest_local_init_t init_args)
     }
 
     return true;
+}
+
+void guest_local_notified_handle(microkit_channel ch)
+{
+    for (int i = 0; i < 4; i++) {
+        uint64_t pending = ATOMIC_EXCHANGE_N(&guest_shared_get_current_local()->irr[i], 0, __ATOMIC_ACQ_REL);
+        unsigned int idx = i * 64;
+        do {
+            if (pending & 1) {
+                lapic_inject_irq(idx);
+            }
+            pending >>= 1;
+            idx++;
+        } while (pending != 0);
+    }
+
+    size_t client = ch - guest->shared.ch_base;
+    if (client == 0) {
+        fault_handle_notify();
+    }
 }
 
 bool guest_local_paging_on(void)

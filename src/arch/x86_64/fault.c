@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <stdint.h>
 #include <string.h>
 #include <sddf/util/util.h>
 #include <libvmm/util/util.h>
@@ -22,6 +23,9 @@
 #include <libvmm/arch/x86_64/memory_space.h>
 #include <libvmm/arch/x86_64/guest_time.h>
 #include <libvmm/arch/x86_64/cr_access.h>
+#include <libvmm/arch/x86_64/guest_shared.h>
+#include <libvmm/arch/x86_64/guest_local.h>
+#include <libvmm/arch/x86_64/guest_io.h>
 #include <libvmm/guest.h>
 #include <sel4/arch/vmenter.h>
 
@@ -267,38 +271,55 @@ bool fault_register_ept_exception_handler(uintptr_t base, size_t size, ept_excep
     return true;
 }
 
-static bool handle_ept_fault(seL4_VCPUContext *vctx, seL4_Word qualification, decoded_instruction_ret_t decoded_ins)
+static bool handle_ept_fault(seL4_VCPUContext *vctx, seL4_Word qualification, decoded_instruction_ret_t decoded_ins,
+                             int *async)
 {
     uint64_t addr = vcpu_exit_get_gpa();
 
-    if (addr >= IOAPIC_GPA && addr < IOAPIC_GPA + IOAPIC_SIZE) {
-        return ioapic_fault_handle(vctx, addr - IOAPIC_GPA, qualification, decoded_ins);
-    } else if (addr >= HPET_GPA && addr < HPET_GPA + HPET_SIZE) {
-        return hpet_fault_handle(vctx, addr - HPET_GPA, qualification, decoded_ins);
 #if APIC_VIRT_LEVEL < APIC_VIRT_LEVEL_APICV
-    } else if (addr >= LAPIC_GPA && addr < LAPIC_GPA + LAPIC_SIZE) {
+    if (addr >= LAPIC_GPA && addr < LAPIC_GPA + LAPIC_SIZE) {
         return lapic_fault_handle(vctx, addr - LAPIC_GPA, qualification, decoded_ins);
-#endif
-    } else {
-        for (int i = 0; i < MAX_EPT_EXCEPTION_HANDLERS; i++) {
-            uintptr_t base = registered_ept_exception_handlers[i].base;
-            uintptr_t end = registered_ept_exception_handlers[i].end;
-            ept_exception_callback_t callback = registered_ept_exception_handlers[i].callback;
-            void *cookie = registered_ept_exception_handlers[i].cookie;
-            if (addr >= base && addr < end) {
-                bool success = callback(0, addr - base, qualification, decoded_ins, vctx, cookie);
-                if (!success) {
-                    LOG_VMM_ERR("registered EPT exception handler for region [0x%lx..0x%lx) at address "
-                                "0x%lx failed\n",
-                                base, end, addr);
-                }
-
-                return success;
-            }
-        }
-
-        LOG_VMM_ERR("failed to find EPT handler for address 0x%lx\n", addr);
     }
+#endif
+
+    guest_shared_get_current_local()->fault = (struct shared_fault) {
+        .type = SHARED_FAULT_EPT,
+        .vctx = *vctx,
+        .addr = addr,
+        .qualification = qualification,
+        .decoded_ins = decoded_ins,
+    };
+    guest_shared_notify_io();
+
+    *async = true;
+    return true;
+}
+
+bool io_handle_ept_fault(size_t vcpu_id, shared_fault_t *f)
+{
+    shared_fault_t *f = &guest_shared_get_local(vcpu_id)->fault;
+
+    for (int i = 0; i < MAX_EPT_EXCEPTION_HANDLERS; i++) {
+        uintptr_t base = registered_ept_exception_handlers[i].base;
+        uintptr_t end = registered_ept_exception_handlers[i].end;
+        ept_exception_callback_t callback = registered_ept_exception_handlers[i].callback;
+        void *cookie = registered_ept_exception_handlers[i].cookie;
+        if (f->addr >= base && f->addr < end) {
+            bool success = callback(0, f->addr - base, f->qualification, f->decoded_ins, &f->vctx, cookie);
+            if (!success) {
+                LOG_VMM_ERR("registered EPT exception handler for vCPU %lu"
+                            "region [0x%lx..0x%lx) at address 0x%lx failed\n",
+                            vcpu_id, base, end, f->addr);
+            }
+
+            f->success = success;
+            guest_shared_notify_local(vcpu_id);
+
+            return success;
+        }
+    }
+
+    LOG_VMM_ERR("failed to find EPT handler for address 0x%lx\n", f->addr);
 
     return false;
 }
@@ -351,9 +372,24 @@ bool fault_register_pio_exception_handler(uint16_t base, uint16_t size, pio_exce
     return true;
 }
 
-static bool handle_pio_fault(seL4_VCPUContext *vctx, seL4_Word qualification)
+static bool handle_pio_fault(seL4_VCPUContext *vctx, seL4_Word qualification, int *async)
 {
-    uint16_t port_addr = pio_fault_addr(qualification);
+    guest_shared_get_current_local()->fault = (struct shared_fault) {
+        .type = SHARED_FAULT_PIO,
+        .vctx = *vctx,
+        .qualification = qualification,
+    };
+    guest_shared_notify_io();
+
+    *async = true;
+    return true;
+}
+
+static bool io_handle_pio_fault(size_t vcpu_id, shared_fault_t *f)
+{
+    shared_fault_t *f = &guest_shared_get_local(vcpu_id)->fault;
+
+    uint16_t port_addr = pio_fault_addr(f->qualification);
 
     for (int i = 0; i < MAX_PIO_EXCEPTION_HANDLERS; i++) {
         uint16_t base = registered_pio_exception_handlers[i].base;
@@ -361,25 +397,85 @@ static bool handle_pio_fault(seL4_VCPUContext *vctx, seL4_Word qualification)
         pio_exception_callback_t callback = registered_pio_exception_handlers[i].callback;
         void *cookie = registered_pio_exception_handlers[i].cookie;
         if (port_addr >= base && port_addr < end) {
-            bool success = callback(0, port_addr - base, qualification, vctx, cookie);
+            bool success = callback(0, port_addr - base, f->qualification, &f->vctx, cookie);
             if (!success) {
                 LOG_VMM_ERR("registered PIO exception handler for region [0x%hx..0x%hx) at address "
                             "0x%hx failed\n",
                             base, end, port_addr);
             }
 
+            f->success = success;
+            guest_shared_notify_local(vcpu_id);
+
             return success;
         }
     }
 
-    emulate_ioport_noop_access(qualification, vctx);
+    emulate_ioport_noop_access(f->qualification, &f->vctx);
+
+    f->success = true;
+    guest_shared_notify_local(vcpu_id);
+
     return true;
 }
 
-bool fault_handle(size_t vcpu_id, microkit_msginfo msginfo)
+decoded_instruction_ret_t decoded_ins;
+
+static bool fault_handle_finalize(bool success)
+{
+    seL4_Word f_reason = vcpu_exit_get_reason();
+
+    /* The VMX preemption timer doesn't count down while the VMM is running.
+     * So we must correct for the time that the VMM stole away from the VM. */
+    guest_time_maintenance();
+
+    if (success) {
+        unsigned rip_additive = 0;
+        if (!fault_is_trap_like(f_reason)) {
+            if (f_reason == EPT_VIOLATION) {
+                /* Note that for EPT faults the instruction length won't be valid.
+                * See "30.2.5 Information for VM Exits Due to Instruction Execution"
+                */
+                rip_additive = decoded_ins.len;
+            } else {
+                rip_additive = vcpu_exit_get_instruction_len();
+            }
+        }
+        vcpu_exit_prepare_resume(rip_additive);
+    } else if (!success && (f_reason == RDMSR || f_reason == WRMSR || f_reason == XSETBV)) {
+#ifdef LOG_GP
+        LOG_VMM("injecting GP due to failure in handling %s\n", fault_to_string(f_reason));
+#endif
+
+        /* [2] "RDMSR—Read From Model Specific Register":
+         * "Specifying a reserved or unimplemented MSR address in ECX will also cause a general protection exception." */
+        microkit_vcpu_x86_write_vmcs(GUEST_BOOT_VCPU_ID, VMX_CONTROL_ENTRY_EXCEPTION_ERROR_CODE, 0);
+
+        /* [2] "Table 26-17. Format of the VM-Entry Interruption-Information Field" and [3] */
+        uint64_t interruption = GP_VECTOR; // General protection fault vector
+        interruption |= 3ull << 8; // Hardware exception
+        interruption |= BIT(11); // deliver error code
+        interruption |= BIT(31); // valid
+
+        vcpu_exit_inject_irq(interruption);
+        /* Don't advance rip */
+        vcpu_exit_prepare_resume(0);
+        /* We still want to resume the VCPU though! */
+        success = true;
+    } else if (!success) {
+        LOG_VMM_ERR("failed handling fault: '%s' (0x%lx)\n", fault_to_string(f_reason), f_reason);
+        vcpu_print_regs();
+        vcpu_print_instruction();
+        LOG_VMM_ERR("VCPU will not be resumed.\n");
+    }
+
+    return success;
+}
+
+bool fault_handle(microkit_msginfo msginfo)
 {
     bool success = false;
-    decoded_instruction_ret_t decoded_ins;
+    int async = false;
 
     vcpu_cache_exit_state(msginfo);
 
@@ -399,15 +495,15 @@ bool fault_handle(size_t vcpu_id, microkit_msginfo msginfo)
         success = emulate_wrmsr(vctx);
         break;
     case EPT_VIOLATION:
-        decoded_ins = decode_instruction(vcpu_id, rip);
+        decoded_ins = decode_instruction(rip);
         if (decoded_ins.type == INSTRUCTION_DECODE_FAIL) {
             success = false;
         } else {
-            success = handle_ept_fault(vctx, qualification, decoded_ins);
+            success = handle_ept_fault(vctx, qualification, decoded_ins, &async);
         }
         break;
     case IO:
-        success = handle_pio_fault(vctx, qualification);
+        success = handle_pio_fault(vctx, qualification, &async);
         break;
     case XSETBV:
         success = emulate_xsetbv(vctx);
@@ -448,7 +544,7 @@ bool fault_handle(size_t vcpu_id, microkit_msginfo msginfo)
         if (access_type == 0) {
             uint32_t data;
             success = lapic_read_fault_handle(offset, &data);
-            decoded_ins = decode_instruction(vcpu_id, rip);
+            decoded_ins = decode_instruction(rip);
             if (decoded_ins.type != INSTRUCTION_MEMORY) {
                 LOG_VMM_ERR("expected memory instruction type, got type %d\n", decoded_ins.type);
                 success = false;
@@ -457,7 +553,7 @@ bool fault_handle(size_t vcpu_id, microkit_msginfo msginfo)
             uint64_t *vctx_raw = (uint64_t *)vctx;
             vctx_raw[decoded_ins.decoded.memory_instruction.target_reg] = data;
         } else if (access_type == 1) {
-            decoded_ins = decode_instruction(vcpu_id, rip);
+            decoded_ins = decode_instruction(rip);
             if (decoded_ins.type != INSTRUCTION_MEMORY) {
                 LOG_VMM_ERR("expected memory instruction type, got type %d\n", decoded_ins.type);
                 success = false;
@@ -502,48 +598,56 @@ bool fault_handle(size_t vcpu_id, microkit_msginfo msginfo)
     }
 #endif
 
-    /* The VMX preemption timer doesn't count down while the VMM is running.
-     * So we must correct for the time that the VMM stole away from the VM. */
-    guest_time_maintenance();
+    if (async) {
+        /* We don't resume the vCPU here, but instead wait for notifications */
+        return false;
+    } else {
+        return fault_handle_finalize(success);
+    }
+}
+
+void io_fault_handle_notify(size_t vcpu_id)
+{
+    shared_fault_t *f = &guest_shared_get_local(vcpu_id)->fault;
+
+    switch (f->type) {
+    case SHARED_FAULT_NONE:
+        break;
+    case SHARED_FAULT_EPT:
+        io_handle_ept_fault(vcpu_id, f);
+        break;
+    case SHARED_FAULT_PIO:
+        io_handle_pio_fault(vcpu_id, f);
+        break;
+    default:
+        LOG_VMM_ERR("invalid fault message: %d from vCPU %lu\n", f->type, vcpu_id);
+    }
+}
+
+bool fault_handle_notify()
+{
+    bool success = false;
+
+    shared_fault_t *f = &guest_shared_get_current_local()->fault;
+
+    seL4_VCPUContext *vctx = vcpu_exit_get_context();
+
+    switch (f->type) {
+    case SHARED_FAULT_NONE:
+        break;
+    case SHARED_FAULT_EPT:
+    case SHARED_FAULT_PIO:
+        *vctx = f->vctx;
+        success = f->success;
+        break;
+    default:
+        LOG_VMM_ERR("invalid fault resume message: %d\n", f->type);
+    }
+
+    success = fault_handle_finalize(success);
 
     if (success) {
-        unsigned rip_additive = 0;
-        if (!fault_is_trap_like(f_reason)) {
-            if (f_reason == EPT_VIOLATION) {
-                /* Note that for EPT faults the instruction length won't be valid.
-                * See "30.2.5 Information for VM Exits Due to Instruction Execution"
-                */
-                rip_additive = decoded_ins.len;
-            } else {
-                rip_additive = vcpu_exit_get_instruction_len();
-            }
-        }
-        vcpu_exit_prepare_resume(rip_additive);
-    } else if (!success && (f_reason == RDMSR || f_reason == WRMSR || f_reason == XSETBV)) {
-#ifdef LOG_GP
-        LOG_VMM("injecting GP due to failure in handling %s\n", fault_to_string(f_reason));
-#endif
-
-        /* [2] "RDMSR—Read From Model Specific Register":
-         * "Specifying a reserved or unimplemented MSR address in ECX will also cause a general protection exception." */
-        microkit_vcpu_x86_write_vmcs(GUEST_BOOT_VCPU_ID, VMX_CONTROL_ENTRY_EXCEPTION_ERROR_CODE, 0);
-
-        /* [2] "Table 26-17. Format of the VM-Entry Interruption-Information Field" and [3] */
-        uint64_t interruption = GP_VECTOR; // General protection fault vector
-        interruption |= 3ull << 8; // Hardware exception
-        interruption |= BIT(11); // deliver error code
-        interruption |= BIT(31); // valid
-
-        vcpu_exit_inject_irq(interruption);
-        /* Don't advance rip */
-        vcpu_exit_prepare_resume(0);
-        /* We still want to resume the VCPU though! */
-        success = true;
-    } else if (!success) {
-        LOG_VMM_ERR("failed handling fault: '%s' (0x%lx)\n", fault_to_string(f_reason), f_reason);
-        vcpu_print_regs(vcpu_id);
-        vcpu_print_instruction(vcpu_id);
-        LOG_VMM_ERR("VCPU will not be resumed.\n");
+        microkit_vcpu_x86_on();
     }
 
     return success;

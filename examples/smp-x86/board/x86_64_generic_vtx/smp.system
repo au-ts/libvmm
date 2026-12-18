@@ -1,0 +1,57 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+ Copyright 2023, UNSW
+
+ SPDX-License-Identifier: BSD-2-Clause
+-->
+<system>
+    <memory_region name="tsc_bootinfo" size="0x1000" prefill_bootinfo="x86_tsc_freq" />
+    <memory_region name="guest_ram" size="0x10_000_000" page_size="0x200_000" />
+    <memory_region name="guest" size="0x10000" />
+
+    <protection_domain name="VMM_IO" priority="0" cpu="0">
+        <program_image path="vmm_io.elf" />
+        <map mr="tsc_bootinfo" vaddr="0x70000000" perms="r" setvar_vaddr="tsc_bootinfo_vaddr" />
+        <map mr="guest_ram" vaddr="0x40000000" perms="rw" setvar_vaddr="guest_ram_vaddr" />
+        <map mr="guest" vaddr="0x30000000" perms="rw" setvar_vaddr="guest_vaddr" />
+
+        <!-- COM1 serial port IRQ -->
+        <irq pin="4" vector="41" id="1" ioapic="0" trigger="edge"/>
+    </protection_domain>
+
+    <protection_domain name="VMM_LOCAL" priority="0" cpu="0">
+        <program_image path="vmm_local.elf" />
+        <map mr="guest_ram" vaddr="0x40000000" perms="rw" />
+        <map mr="guest" vaddr="0x30000000" perms="rw" setvar_vaddr="guest_vaddr" />
+        <virtual_machine name="linux" >
+            <vcpu id="0" />
+            <map mr="guest_ram" vaddr="0" perms="rwx" cached="true" />
+        </virtual_machine>
+
+        <!-- Passthrough COM1 serial port -->
+        <ioport id="0" addr="0x3f8" size="8" />
+    </protection_domain>
+
+    <!-- Channel between IO VMM and local VMM. -->
+    <channel>
+        <end pd="VMM_IO" id="3" />
+        <end pd="VMM_LOCAL" id="2" />
+    </channel>
+
+    <protection_domain name="TIMER" priority="1" passive="true">
+        <program_image path="timer_driver.elf" />
+    </protection_domain>
+
+    <channel>
+        <end pd="VMM_IO" id="4" pp="true" />
+        <end pd="TIMER" id="1" />
+    </channel>
+    <channel>
+        <end pd="VMM_IO" id="5" pp="true" />
+        <end pd="TIMER" id="2" />
+    </channel>
+    <channel>
+        <end pd="VMM_IO" id="6" pp="true" />
+        <end pd="TIMER" id="3" />
+    </channel>
+</system>

@@ -12,6 +12,10 @@
 #include <stdbool.h>
 #include <libvmm/guest_ram.h>
 
+#if defined(CONFIG_ARCH_X86_64)
+#include <libvmm/arch/x86_64/guest_shared.h>
+#endif
+
 #define GUEST_BOOT_VCPU_ID 0UL
 
 /*
@@ -34,16 +38,24 @@ struct guest_pci_init {
 typedef struct guest {
     uint8_t num_vcpus;
 
+    guest_shared_t shared;
+
     uint64_t host_tsc_hz;
+    microkit_channel timer_ch;
 
     size_t guest_ram_regions_len;
     struct guest_ram_region guest_ram_regions[GUEST_MAX_RAM_REGIONS];
 } guest_t;
 
 typedef struct arch_guest_init {
+    guest_t *guest_vaddr;
+
     size_t num_vcpus;
 
+    microkit_channel ch_base;
+
     uint64_t host_tsc_hz;
+    microkit_channel timer_ch;
 
     size_t num_guest_ram_regions;
     struct guest_ram_region guest_ram_regions[GUEST_MAX_RAM_REGIONS];
@@ -95,6 +107,7 @@ bool guest_start(uintptr_t kernel_pc, uintptr_t dtb, uintptr_t initrd);
 void guest_stop();
 bool guest_restart(uintptr_t guest_ram_vaddr, size_t guest_ram_size);
 #elif defined(CONFIG_ARCH_X86_64)
+void guest_set(guest_t *guest_vaddr);
 bool guest_local_init(arch_guest_local_init_t init_args);
 
 /* Starts the guest in 64-bit mode with paging on. */

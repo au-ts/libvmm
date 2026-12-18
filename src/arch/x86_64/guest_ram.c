@@ -32,7 +32,7 @@ static bool pt_page_size(uint64_t pte)
     return pte & BIT(7);
 }
 
-bool gva_to_gpa(size_t vcpu_id, uint64_t gva, uint64_t *gpa, size_t *bytes_remaining)
+bool gva_to_gpa(uint64_t gva, uint64_t *gpa, size_t *bytes_remaining)
 {
     if (!guest_local_paging_on()) {
         *gpa = gva;
