@@ -189,4 +189,3 @@ For more information, have a look at the [manual](docs/MANUAL.md).
 ## License
 
 See [LICENSE.md](LICENSE.md).
-.
