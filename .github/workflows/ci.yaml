@@ -171,10 +171,10 @@ jobs:
         uses: au-ts/systems-ci@main
       - id: matrix
         run: echo "matrix=$(./ci/run.py --print-hw-matrix --no-only-qemu)" >> "$GITHUB_OUTPUT"
-
   run_hw_tests:
     name: Run hardware - ${{ matrix.board }} - ${{ matrix.test_name }} tests
-    runs-on: ubuntu-24.04
+    # Ubuntu 26.04 supplies OpenSSL 3.5, needed to build OpenSSH's ML-DSA support.
+    runs-on: ubuntu-26.04
     if: ${{ github.repository_owner == 'au-ts' &&
               (
                 (github.event_name == 'schedule') ||
