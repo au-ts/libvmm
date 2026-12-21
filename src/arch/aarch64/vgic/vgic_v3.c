@@ -142,7 +142,8 @@ static bool vgic_handle_fault_redist_write(size_t vcpu_id, vgic_t *vgic, uint64_
             int irq;
             irq = CTZ(data);
             data &= ~(1U << irq);
-            set_sgi_ppi_enable_v3(gic_redist_sgi_ppi, irq, true);
+            /* Delivers an SGI/PPI that became pending while disabled */
+            vgic_dist_enable_irq(vgic, target_vcpu_id, irq);
         }
         break;
     case RANGE32(GICR_ICENABLER0, GICR_ICENABLER0):
