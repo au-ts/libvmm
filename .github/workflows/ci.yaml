@@ -204,8 +204,9 @@ jobs:
       - name: Get machine queue
         uses: actions/checkout@v6
         with:
-          repository: seL4/machine_queue
+          repository: au-ts/machine_queue
           path: machine_queue
+          ref: billn_ci_debug
       - name: Download images
         uses: actions/download-artifact@v8
         with:
