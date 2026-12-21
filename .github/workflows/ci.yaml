@@ -24,7 +24,7 @@ env:
 jobs:
   build_manual:
     name: Build manual
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -150,7 +150,7 @@ jobs:
 
   get_hw_matrix:
     name: Get hardware test matrix
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     if: ${{ github.repository_owner == 'au-ts' &&
               (
                 (github.event_name == 'schedule') ||
@@ -174,7 +174,7 @@ jobs:
 
   run_hw_tests:
     name: Run hardware - ${{ matrix.board }} - ${{ matrix.test_name }} tests
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-latest
     if: ${{ github.repository_owner == 'au-ts' &&
               (
                 (github.event_name == 'schedule') ||
@@ -204,8 +204,9 @@ jobs:
       - name: Get machine queue
         uses: actions/checkout@v6
         with:
-          repository: seL4/machine_queue
+          repository: au-ts/machine_queue
           path: machine_queue
+          ref: billn_ci_debug
       - name: Download images
         uses: actions/download-artifact@v8
         with:
