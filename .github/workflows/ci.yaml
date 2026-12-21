@@ -173,7 +173,8 @@ jobs:
         run: echo "matrix=$(./ci/run.py --print-hw-matrix --no-only-qemu)" >> "$GITHUB_OUTPUT"
   run_hw_tests:
     name: Run hardware - ${{ matrix.board }} - ${{ matrix.test_name }} tests
-    # Ubuntu 26.04 supplies OpenSSL 3.5, needed to build OpenSSH's ML-DSA support.
+    # `ubuntu-latest` appears to come with OpenSSH that cannot handle mldsa44-ed25519 keys
+    # understand the ML-DSA key type used by MACHINE_QUEUE_KEY. So we build it...
     runs-on: ubuntu-26.04
     if: ${{ github.repository_owner == 'au-ts' &&
               (
@@ -214,10 +215,61 @@ jobs:
           merge-multiple: true
       - name: Setup systems-ci
         uses: au-ts/systems-ci@main
+      - name: Install latest OpenSSH client
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential \
+            libssl-dev \
+            zlib1g-dev \
+            curl \
+            gnupg
+
+          # Get the latest release from the OpenSSH release notes
+          version="$(curl --fail --silent --show-error https://www.openssh.org/releasenotes.html \
+            | sed -nE 's/.*Portable OpenSSH ([0-9]+\.[0-9]+p[0-9]+) was released.*/\1/p' \
+            | head -n1)"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+p[0-9]+$ ]] || {
+            echo "Could not determine the latest portable OpenSSH release" >&2
+            exit 1
+          }
+          echo "Building OpenSSH $version"
+
+          work="$RUNNER_TEMP/openssh-build"
+          prefix="$RUNNER_TEMP/openssh"
+          mkdir -p "$work" "$prefix"
+          cd "$work"
+          base="https://cdn.openbsd.org/pub/OpenBSD/OpenSSH/portable"
+          curl --fail --silent --show-error --location -o "openssh-$version.tar.gz" "$base/openssh-$version.tar.gz"
+          curl --fail --silent --show-error --location -o "openssh-$version.tar.gz.asc" "$base/openssh-$version.tar.gz.asc"
+          curl --fail --silent --show-error --location -o RELEASE_KEY.asc "$base/RELEASE_KEY.asc"
+
+          # Pin the official release signing key fingerprint before trusting it, just in case
+          fingerprint="$(gpg --show-keys --with-colons RELEASE_KEY.asc | awk -F: '$1 == "fpr" {print $10; exit}')"
+          [[ "$fingerprint" == "7168B983815A5EEF59A4ADFD2A3F414E736060BA" ]] || {
+            echo "Unexpected OpenSSH release-signing key fingerprint: $fingerprint" >&2
+            exit 1
+          }
+          gpg --batch --import RELEASE_KEY.asc
+          gpg --batch --verify "openssh-$version.tar.gz.asc" "openssh-$version.tar.gz"
+
+          tar xf "openssh-$version.tar.gz"
+          cd "openssh-$version"
+          ./configure --prefix="$prefix"
+          make -j"$(nproc)"
+          make install-nokeys
+          echo "$prefix/bin" >> "$GITHUB_PATH"
+          "$prefix/bin/ssh" -V
+          "$prefix/bin/ssh" -Q key | grep -Fx 'ssh-mldsa44-ed25519'
       - name: Setup machine queue SSH key
         run: .github/setup_ssh_key.sh
         env:
           MACHINE_QUEUE_KEY: ${{ secrets.MACHINE_QUEUE_KEY }}
+      - name: Validate machine queue SSH key
+        run: |
+          ssh-keygen -y -f ~/.ssh/id_mq_key >/dev/null
       - name: Run tests
         run: |
           export PATH="$(pwd)/machine_queue":$PATH
