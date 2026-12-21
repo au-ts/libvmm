@@ -29,7 +29,7 @@
 #define PSCI_DISABLED -8
 #define PSCI_INVALID_ADDRESS -9
 
-extern guest_t guest;
+extern guest_t *guest;
 
 bool handle_psci(size_t vcpu_id, seL4_UserContext *regs, uint64_t fn_number, uint64_t hsr)
 {
@@ -44,7 +44,7 @@ bool handle_psci(size_t vcpu_id, seL4_UserContext *regs, uint64_t fn_number, uin
     }
     case PSCI_CPU_ON: {
         size_t target_vcpu = smc_get_arg(regs, 1);
-        if (target_vcpu < guest.num_vcpus && target_vcpu >= 0) {
+        if (target_vcpu < guest->num_vcpus && target_vcpu >= 0) {
             /* The guest has given a valid target vCPU */
             if (vcpu_is_on(target_vcpu)) {
                 smc_set_return_value(regs, PSCI_ALREADY_ON);

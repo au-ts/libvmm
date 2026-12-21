@@ -26,6 +26,9 @@
 #define VMM_MAGIC_LEN 4
 static const char VMM_MAGIC[VMM_MAGIC_LEN] = { 'v', 'm', 'm', 0x1 };
 
+#define VMM_LOCAL_MAGIC_LEN 5
+static const char VMM_LOCAL_MAGIC[VMM_LOCAL_MAGIC_LEN] = { 'v', 'm', 'm', 'l', 0x1 };
+
 #define VMM_MAX_RAM_REGIONS GUEST_MAX_RAM_REGIONS
 #define VMM_MAX_IRQS 32
 #define VMM_MAX_VCPUS 32
@@ -73,27 +76,45 @@ typedef struct vmm_config_ioport {
 
 typedef struct vmm_config {
     char magic[VMM_MAGIC_LEN + 1];
+
+    uintptr_t guest_vaddr;
+    /* vCPU IDs are always 0 to num_vcpus - 1 */
+    uint8_t num_vcpus;
+    microkit_channel ch_base;
+
     uint8_t num_ram_regions;
     vmm_config_ram_region_t ram_regions[VMM_MAX_RAM_REGIONS];
+
     /* Begin DTB guest only fields */
     uint64_t dtb_gpa;
     uint64_t initrd_gpa;
+
     uint8_t num_dt_devices;
     vmm_config_guest_dt_device_t dt_devices[VMM_MAX_DT_DEVICES];
     /* End DTB guest only fields */
+
     uint8_t num_irqs;
     vmm_config_irq_t irqs[VMM_MAX_IRQS];
-    /* vCPU IDs are always 0 to num_vcpus - 1 */
-    uint8_t num_vcpus;
+
     /* Begin ARM guest only fields */
     uint64_t gic_dist_gpa, gic_redist_gpa;
     /* End ARM guest only fields */
+
     /* Begin x86 guest only fields */
     seL4_BootInfoHeader *tsc_bootinfo_mr;
-    uint8_t num_ioports;
-    vmm_config_ioport_t ioports[VMM_MAX_IOPORTS];
     /* End x86 guest only fields */
 } vmm_config_t;
+
+typedef struct vmm_local_config {
+    char magic[VMM_LOCAL_MAGIC_LEN + 1];
+
+    uintptr_t guest_vaddr;
+    bool bsp;
+    uint64_t index;
+
+    uint8_t num_ioports;
+    vmm_config_ioport_t ioports[VMM_MAX_IOPORTS];
+} vmm_local_config_t;
 
 static inline bool vmm_config_check_magic(const vmm_config_t *config)
 {
@@ -124,6 +145,10 @@ static inline int vmm_config_irq_from_id(const vmm_config_t *config, uint8_t id)
  */
 static inline bool vmm_config_fill_guest_init(const vmm_config_t *config, arch_guest_init_t *args)
 {
+    args->guest_vaddr = (guest_t *)config->guest_vaddr;
+    args->num_vcpus = config->num_vcpus;
+    args->ch_base = config->ch_base;
+
     if (config->num_ram_regions > GUEST_MAX_RAM_REGIONS) {
         return false;
     }
@@ -138,7 +163,6 @@ static inline bool vmm_config_fill_guest_init(const vmm_config_t *config, arch_g
     args->num_guest_ram_regions = config->num_ram_regions;
 
 #if defined(CONFIG_ARCH_ARM)
-    args->num_vcpus = config->num_vcpus;
     args->gic_dist_gpa = config->gic_dist_gpa;
     args->gic_redist_gpa = config->gic_redist_gpa;
 #elif defined(CONFIG_ARCH_X86)
@@ -157,4 +181,23 @@ static inline const vmm_config_guest_dt_device_t *vmm_config_find_dt_dev_from_na
         }
     }
     return NULL;
+}
+
+static inline bool vmm_local_config_check_magic(const vmm_local_config_t *config)
+{
+    for (int i = 0; i < VMM_LOCAL_MAGIC_LEN; i++) {
+        if (config->magic[i] != VMM_LOCAL_MAGIC[i]) {
+            return false;
+        }
+    }
+    return true;
+}
+
+static inline bool vmm_config_fill_guest_local_init(const vmm_local_config_t *config, arch_guest_local_init_t *args)
+{
+    args->guest_vaddr = (guest_t *)config->guest_vaddr;
+    args->bsp = config->bsp;
+    args->index = config->index;
+
+    return true;
 }

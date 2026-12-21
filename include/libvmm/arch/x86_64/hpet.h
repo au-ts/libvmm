@@ -10,5 +10,7 @@
 #include <sel4/sel4.h>
 #include <libvmm/arch/x86_64/instruction.h>
 
-bool hpet_fault_handle(seL4_VCPUContext *vctx, uint64_t offset, seL4_Word qualification,
-                       decoded_instruction_ret_t decoded_ins);
+void hpet_handle_timer_ntfn();
+
+bool hpet_fault_handle(size_t vcpu_id, size_t offset, size_t qualification, decoded_instruction_ret_t decoded_ins,
+                       seL4_VCPUContext *vctx, void *cookie);

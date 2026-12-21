@@ -4,17 +4,18 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 
+#include <stdint.h>
 #include <microkit.h>
 #include <libvmm/util/util.h>
 #include <libvmm/arch/x86_64/fault.h>
 #include <libvmm/arch/x86_64/hpet.h>
 #include <libvmm/arch/x86_64/apic.h>
 #include <libvmm/arch/x86_64/vcpu.h>
-#include <libvmm/arch/x86_64/guest_time.h>
 #include <libvmm/arch/x86_64/instruction.h>
 #include <libvmm/guest.h>
 #include <sel4/arch/vmenter.h>
 #include <sddf/util/util.h>
+#include <sddf/util/si_units.h>
 #include <sddf/timer/client.h>
 
 /* Implements a minimum HPET specification (10Mhz counter, 3 comparators with 1 being periodic capable) */
@@ -71,11 +72,8 @@ struct comparator_regs {
     uint64_t config;
     uint64_t config_mask;
     uint32_t current_comparator;
-    uint32_t armed_comparator;
     uint32_t comparator_increment;
 
-    bool timeout_handle_valid;
-    guest_timeout_handle_t timeout_handle;
     bool irq_registered;
 };
 
@@ -84,6 +82,8 @@ struct hpet_regs {
     uint64_t general_config; // RW
     uint64_t isr; // RW
     struct comparator_regs comparators[NUM_TIM_CAP_VAL + 1];
+
+    uint32_t timer_comparator;
 };
 
 static uint32_t hpet_frozen_counter = 0;
@@ -99,22 +99,22 @@ static struct hpet_regs hpet_regs = {
     .general_capabilities = GENERAL_CAP_MASK,
     .comparators[0] = { .config = TIM0_CONF_MASK | (TIM0_IOAPIC_PIN << Tn_INT_ROUTE_CNF_SHIFT),
                         .config_mask = TIM0_CONF_MASK,
-                        .timeout_handle_valid = false,
                         .irq_registered = false },
     .comparators[1] = { .config = TIM1_CONF_MASK | (TIM1_IOAPIC_PIN << Tn_INT_ROUTE_CNF_SHIFT),
                         .config_mask = TIM1_CONF_MASK,
-                        .timeout_handle_valid = false,
                         .irq_registered = false },
     .comparators[2] = { .config = TIM2_CONF_MASK | (TIM2_IOAPIC_PIN << Tn_INT_ROUTE_CNF_SHIFT),
                         .config_mask = TIM2_CONF_MASK,
-                        .timeout_handle_valid = false,
                         .irq_registered = false },
+    .timer_comparator = UINT32_MAX,
 };
+
+extern guest_t *guest;
 
 static uint32_t time_now_32(void)
 {
     // Convert TSC to 10 Mhz
-    return convert_ticks_by_frequency(guest_time_tsc_now(), guest_time_tsc_hz(), HPET_MAIN_COUNTER_HZ) & 0xffffffff;
+    return convert_ticks_by_frequency(sddf_timer_time_now(guest->timer_ch), NS_IN_S, HPET_MAIN_COUNTER_HZ) & 0xffffffff;
 }
 
 static bool counter_on(void)
@@ -180,30 +180,24 @@ static bool timer_n_irq_edge_triggered(int n)
     return (hpet_regs.comparators[n].config & Tn_INT_TYPE_CNF) == 0;
 }
 
-uint64_t timer_n_compute_timeout_delta_as_tsc(int n, uint32_t main_counter_val)
+uint64_t timer_n_compute_timeout_delta_as_ns(uint32_t current_comparator, uint32_t main_counter_val)
 {
     /* It is valid for main counter value to be greater than the current comparator because the VMM
      * might not be scheduled for enough time. So we need to guard against subtraction underflow. */
-    int32_t delta = (int32_t)(hpet_regs.comparators[n].current_comparator - main_counter_val);
+    int32_t delta = (int32_t)(current_comparator - main_counter_val);
     if (delta <= 0) {
         /* Deadline in the past. hpet_maintenance will deal with the problem. */
         return 0;
     } else {
-        return convert_ticks_by_frequency(delta, HPET_MAIN_COUNTER_HZ, guest_time_tsc_hz());
+        return convert_ticks_by_frequency(delta, HPET_MAIN_COUNTER_HZ, NS_IN_S);
     }
 }
 
 void hpet_maintenance(uint8_t comparator);
 
-void hpet_handle_timer_ntfn(uint64_t comparator)
+static void hpet_comparator_handle_timer_ntfn(uint64_t comparator)
 {
     assert(comparator <= NUM_TIM_CAP_VAL);
-
-    hpet_regs.comparators[comparator].timeout_handle_valid = false;
-
-    if (!counter_on()) {
-        return;
-    }
 
     if (timer_n_can_interrupt(comparator)) {
         int ioapic_pin = get_timer_n_ioapic_pin(comparator);
@@ -217,6 +211,37 @@ void hpet_handle_timer_ntfn(uint64_t comparator)
         hpet_regs.comparators[0].current_comparator = main_counter_val + hpet_regs.comparators[0].comparator_increment;
         hpet_maintenance(0);
     }
+}
+
+void hpet_timer_maintenance(uint32_t current_comparator)
+{
+    if (current_comparator < hpet_regs.timer_comparator) {
+        uint32_t main_counter_val = main_counter_value();
+        uint64_t delay_ns = timer_n_compute_timeout_delta_as_ns(current_comparator, main_counter_val);
+        sddf_timer_set_timeout(guest->timer_ch, delay_ns);
+        hpet_regs.timer_comparator = current_comparator;
+    }
+}
+
+void hpet_handle_timer_ntfn()
+{
+    if (!counter_on()) {
+        return;
+    }
+
+    hpet_regs.timer_comparator = UINT32_MAX;
+
+    uint32_t main_counter_val = main_counter_value();
+    uint32_t next_timer_comparator = UINT32_MAX;
+    for (uint64_t i = 0; i < 3; i++) {
+        uint32_t current_comparator = hpet_regs.comparators[i].current_comparator;
+        if (current_comparator <= main_counter_val) {
+            hpet_comparator_handle_timer_ntfn(i);
+        } else if (current_comparator < next_timer_comparator) {
+            next_timer_comparator = current_comparator;
+        }
+    }
+    hpet_timer_maintenance(next_timer_comparator);
 }
 
 void hpet_maintenance(uint8_t comparator)
@@ -233,20 +258,8 @@ void hpet_maintenance(uint8_t comparator)
         return;
     }
 
-    uint32_t main_counter_val = main_counter_value();
-    uint64_t delay_tsc_ticks = timer_n_compute_timeout_delta_as_tsc(comparator, main_counter_val);
-
-    if (hpet_regs.comparators[comparator].timeout_handle_valid) {
-        guest_time_cancel_timeout(hpet_regs.comparators[comparator].timeout_handle);
-        hpet_regs.comparators[comparator].timeout_handle_valid = false;
-    }
-
-    hpet_regs.comparators[comparator].timeout_handle = guest_time_request_timeout(delay_tsc_ticks,
-                                                                                  &hpet_handle_timer_ntfn, comparator);
-    assert(hpet_regs.comparators[comparator].timeout_handle != TIMEOUT_HANDLE_INVALID);
-    hpet_regs.comparators[comparator].timeout_handle_valid = true;
-
-    hpet_regs.comparators[comparator].armed_comparator = hpet_regs.comparators[comparator].current_comparator;
+    uint64_t current_comparator = hpet_regs.comparators[comparator].current_comparator;
+    hpet_timer_maintenance(current_comparator);
 }
 
 static bool hpet_fault_on_config(uint64_t offset, uint8_t *comparator)
@@ -380,8 +393,8 @@ static bool hpet_fault_handle_comparator_write(uint8_t comparator, uint64_t data
     }
 }
 
-bool hpet_fault_handle(seL4_VCPUContext *vctx, uint64_t offset, seL4_Word qualification,
-                       decoded_instruction_ret_t decoded_ins)
+bool hpet_fault_handle(size_t vcpu_id, size_t offset, size_t qualification, decoded_instruction_ret_t decoded_ins,
+                       seL4_VCPUContext *vctx, void *cookie)
 {
     uint8_t comparator;
     if (ept_fault_is_read(qualification)) {

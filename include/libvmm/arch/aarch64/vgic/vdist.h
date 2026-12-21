@@ -11,7 +11,7 @@
 #define GIC_DIST_REGN(offset, reg) ((offset-reg)/sizeof(uint32_t))
 #define RANGE32(a, b) a ... b + (sizeof(uint32_t)-1)
 
-extern guest_t guest;
+extern guest_t *guest;
 
 static inline void set_spi_pending(struct gic_dist_map *gic_dist, int irq, bool set_pending)
 {

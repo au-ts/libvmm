@@ -133,9 +133,12 @@ bool lapic_fault_handle(seL4_VCPUContext *vctx, uint64_t offset, seL4_Word quali
 bool lapic_read_fault_handle(uint64_t offset, uint32_t *result);
 bool lapic_write_fault_handle(uint64_t offset, uint32_t data);
 
+bool lapic_inject_irq(uint8_t vector);
+
 bool ioapic_assert_pin(int ioapic, int pin, bool assert);
 
-bool ioapic_fault_handle(seL4_VCPUContext *vctx, uint64_t offset, seL4_Word qualification,
-                         decoded_instruction_ret_t decoded_ins);
+bool ioapic_fault_handle(size_t vcpu_id, size_t offset, size_t qualification, decoded_instruction_ret_t decoded_ins,
+                         seL4_VCPUContext *vctx, void *cookie);
+void ioapic_eoi_handle(size_t vcpu_id);
 
 bool ioapic_ack_passthrough_irq(uint8_t vector);

@@ -73,7 +73,7 @@ typedef struct decoded_instruction_ret {
     instruction_data_t decoded;
 } decoded_instruction_ret_t;
 
-decoded_instruction_ret_t decode_instruction(size_t vcpu_id, seL4_Word rip);
+decoded_instruction_ret_t decode_instruction(seL4_Word rip);
 
 void debug_print_instruction(decoded_instruction_ret_t decode_result);
 

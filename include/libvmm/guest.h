@@ -12,6 +12,10 @@
 #include <stdbool.h>
 #include <libvmm/guest_ram.h>
 
+#if defined(CONFIG_ARCH_X86_64)
+#include <libvmm/arch/x86_64/guest_shared.h>
+#endif
+
 #define GUEST_BOOT_VCPU_ID 0UL
 
 /*
@@ -34,16 +38,24 @@ struct guest_pci_init {
 typedef struct guest {
     uint8_t num_vcpus;
 
+    guest_shared_t shared;
+
     uint64_t host_tsc_hz;
+    microkit_channel timer_ch;
 
     size_t guest_ram_regions_len;
     struct guest_ram_region guest_ram_regions[GUEST_MAX_RAM_REGIONS];
 } guest_t;
 
 typedef struct arch_guest_init {
+    guest_t *guest_vaddr;
+
     size_t num_vcpus;
 
+    microkit_channel ch_base;
+
     uint64_t host_tsc_hz;
+    microkit_channel timer_ch;
 
     size_t num_guest_ram_regions;
     struct guest_ram_region guest_ram_regions[GUEST_MAX_RAM_REGIONS];
@@ -56,6 +68,8 @@ typedef struct guest_local {
 } guest_local_t;
 
 typedef struct arch_guest_local_init {
+    guest_t *guest_vaddr;
+
     /* Is Boot Strap Processor? */
     bool bsp;
 

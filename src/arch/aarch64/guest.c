@@ -17,7 +17,8 @@
 #define SPSR_FIQ_MASK_BIT BIT(6)
 
 /* Global state for managing the guest. */
-guest_t guest;
+guest_t guest_state;
+guest_t *guest = &guest_state;
 
 bool guest_init(arch_guest_init_t init_args)
 {
@@ -42,9 +43,9 @@ bool guest_init(arch_guest_init_t init_args)
         return false;
     }
 
-    guest.num_vcpus = init_args.num_vcpus;
-    for (int i = 0; i < guest.num_vcpus; i++) {
-        guest.vcpu_on_state[i] = false;
+    guest->num_vcpus = init_args.num_vcpus;
+    for (int i = 0; i < guest->num_vcpus; i++) {
+        guest->vcpu_on_state[i] = false;
     }
 
     for (int i = 0; i < init_args.num_guest_ram_regions; i++) {

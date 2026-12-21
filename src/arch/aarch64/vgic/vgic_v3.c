@@ -48,7 +48,7 @@
 #include <libvmm/arch/aarch64/vgic/vgic_v3.h>
 #include <libvmm/arch/aarch64/vgic/vdist.h>
 
-extern guest_t guest;
+extern guest_t *guest;
 vgic_t vgic;
 
 static bool vgic_handle_fault_redist_read(size_t vcpu_id, vgic_t *vgic, uint64_t offset, uint64_t fsr,
@@ -57,12 +57,12 @@ static bool vgic_handle_fault_redist_read(size_t vcpu_id, vgic_t *vgic, uint64_t
     size_t target_vcpu_id = offset / GIC_REDIST_INDIVIDUAL_SIZE;
     uint64_t real_offset = offset % GIC_REDIST_INDIVIDUAL_SIZE;
 
-    if (target_vcpu_id >= guest.num_vcpus) {
-        LOG_VMM_ERR("target_vcpu_id %ld is out of bound of %zu\n", target_vcpu_id, guest.num_vcpus);
+    if (target_vcpu_id >= guest->num_vcpus) {
+        LOG_VMM_ERR("target_vcpu_id %ld is out of bound of %zu\n", target_vcpu_id, guest->num_vcpus);
         return false;
     }
-    if (vcpu_id >= guest.num_vcpus) {
-        LOG_VMM_ERR("vcpu_id %ld is out of bound of %zu\n", vcpu_id, guest.num_vcpus);
+    if (vcpu_id >= guest->num_vcpus) {
+        LOG_VMM_ERR("vcpu_id %ld is out of bound of %zu\n", vcpu_id, guest->num_vcpus);
         return false;
     }
 
@@ -115,12 +115,12 @@ static bool vgic_handle_fault_redist_write(size_t vcpu_id, vgic_t *vgic, uint64_
     size_t target_vcpu_id = offset / GIC_REDIST_INDIVIDUAL_SIZE;
     uint64_t real_offset = offset % GIC_REDIST_INDIVIDUAL_SIZE;
 
-    if (vcpu_id >= guest.num_vcpus) {
-        LOG_VMM_ERR("vcpu_id %lu is out of bound of guest.num_vcpus %zu\n", vcpu_id, guest.num_vcpus);
+    if (vcpu_id >= guest->num_vcpus) {
+        LOG_VMM_ERR("vcpu_id %lu is out of bound of guest.num_vcpus %zu\n", vcpu_id, guest->num_vcpus);
         return false;
     }
-    if (target_vcpu_id >= guest.num_vcpus) {
-        LOG_VMM_ERR("target_vcpu_id %lu is out of bound of guest.num_vcpus %zu\n", target_vcpu_id, guest.num_vcpus);
+    if (target_vcpu_id >= guest->num_vcpus) {
+        LOG_VMM_ERR("target_vcpu_id %lu is out of bound of guest.num_vcpus %zu\n", target_vcpu_id, guest->num_vcpus);
         return false;
     }
 
@@ -265,7 +265,7 @@ void vgic_init(uint64_t gic_dist_gpa, uint64_t gic_redist_gpa)
     for (int i = 0; i < NUM_SLOTS_SPI_VIRQ; i++) {
         vgic.vspis[i].virq = VIRQ_INVALID;
     }
-    for (int vcpu = 0; vcpu < guest.num_vcpus; vcpu++) {
+    for (int vcpu = 0; vcpu < guest->num_vcpus; vcpu++) {
         for (int i = 0; i < NUM_VCPU_LOCAL_VIRQS; i++) {
             vgic.vgic_vcpu[vcpu].local_virqs[i].virq = VIRQ_INVALID;
         }
@@ -273,7 +273,7 @@ void vgic_init(uint64_t gic_dist_gpa, uint64_t gic_redist_gpa)
             vgic.vgic_vcpu[vcpu].lr_shadow[i].virq = VIRQ_INVALID;
         }
 
-        vgic_redist_reset(&redist[vcpu], vcpu, vcpu == guest.num_vcpus - 1);
+        vgic_redist_reset(&redist[vcpu], vcpu, vcpu == guest->num_vcpus - 1);
         vgic_redist_sgi_ppi_reset(&redist_sgi_ppi[vcpu]);
 
         vgic_regs.redist[vcpu] = &redist[vcpu];

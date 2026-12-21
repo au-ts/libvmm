@@ -17,13 +17,20 @@
 #include <libvmm/arch/x86_64/fault.h>
 #include <libvmm/arch/x86_64/i440fx.h>
 #include <libvmm/arch/x86_64/cmos.h>
+#include <libvmm/arch/x86_64/hpet.h>
+#include <libvmm/arch/x86_64/acpi.h>
+#include <libvmm/arch/x86_64/guest_shared.h>
+#include <libvmm/arch/x86_64/guest_io.h>
 #include <sel4/arch/vmenter.h>
 
 /* Global state for managing the guest. */
-guest_t guest;
+guest_t *guest;
+extern guest_local_t guest_local;
 
 bool guest_init(arch_guest_init_t init_args)
 {
+    guest = init_args.guest_vaddr;
+
     if (init_args.num_vcpus == 0) {
         LOG_VMM_ERR("Guest must have more than one VCPUs\n");
         return false;
@@ -33,13 +40,18 @@ bool guest_init(arch_guest_init_t init_args)
         LOG_VMM_ERR("number of guest VCPUs (%lu) is more than maximum (%lu)\n", init_args.num_vcpus, max_vcpus);
         return false;
     }
-    guest.num_vcpus = init_args.num_vcpus;
+    guest->num_vcpus = init_args.num_vcpus;
+
+    guest_shared_init(init_args.ch_base);
+    guest_io_init();
 
     if (init_args.host_tsc_hz == 0) {
         LOG_VMM_ERR("Host TSC frequency must be given\n");
         return false;
     }
-    guest.host_tsc_hz = init_args.host_tsc_hz;
+    guest->host_tsc_hz = init_args.host_tsc_hz;
+
+    guest->timer_ch = init_args.timer_ch;
 
     if (init_args.num_guest_ram_regions == 0) {
         LOG_VMM_ERR("number of guest RAM regions must be greater than zero\n");
@@ -57,12 +69,6 @@ bool guest_init(arch_guest_init_t init_args)
             LOG_VMM_ERR("failed to bookkeep RAM region\n");
             return false;
         }
-    }
-
-    /* Initialise guest time library */
-    if (!initialise_guest_time()) {
-        LOG_VMM_ERR("failed to initialise guest time keeper.\n");
-        return false;
     }
 
     /* Initialise the virtual I/O APIC */
@@ -90,6 +96,17 @@ bool guest_init(arch_guest_init_t init_args)
             return false;
         }
     }
+
+    // @chino handle error
+
+    /* Register fault handlers */
+    fault_register_ept_exception_handler(IOAPIC_GPA, IOAPIC_SIZE, ioapic_fault_handle, NULL);
+    fault_register_ept_exception_handler(HPET_GPA, HPET_SIZE, hpet_fault_handle, NULL);
+
+    /* Register I/O Port handlers */
+    pm_register_pio_handler();
+
+    guest_local.index = -1;
 
     return true;
 }

@@ -22,7 +22,7 @@ bool ept_fault_is_read(seL4_Word qualification);
 bool ept_fault_is_write(seL4_Word qualification);
 
 char *fault_to_string(int exit_reason);
-bool fault_handle(size_t vcpu_id, microkit_msginfo msginfo);
+bool fault_handle(microkit_msginfo msginfo);
 
 typedef bool (*ept_exception_callback_t)(size_t vcpu_id, size_t offset, size_t qualification,
                                          decoded_instruction_ret_t decoded_ins, seL4_VCPUContext *vctx, void *cookie);
@@ -34,3 +34,6 @@ typedef bool (*pio_exception_callback_t)(size_t vcpu_id, uint16_t port_offset, s
                                          seL4_VCPUContext *vctx, void *cookie);
 bool fault_register_pio_exception_handler(uint16_t base, uint16_t size, pio_exception_callback_t callback,
                                           void *cookie);
+
+void io_fault_handle_notify(size_t vcpu_id);
+bool fault_handle_notify();

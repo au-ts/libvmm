@@ -50,7 +50,9 @@ X86_64_FILES = src/arch/x86_64/fault.c \
 			   src/arch/x86_64/uefi.c \
 			   src/arch/x86_64/mtrr.c \
 			   src/arch/x86_64/machine_check.c \
-			   src/arch/x86_64/guest_local.c
+			   src/arch/x86_64/guest_local.c \
+			   src/arch/x86_64/guest_shared.c \
+			   src/arch/x86_64/guest_io.c
 
 LIBVMM_CFLAGS = $(CFLAGS)
 

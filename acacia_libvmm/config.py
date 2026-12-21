@@ -12,6 +12,7 @@ from enum import IntEnum
 from acacia import IRQ, ConfigStruct, IOPort, Map, ProtectionDomain
 
 VMM_MAGIC = "vmm" + chr(0x1)
+VMM_LOCAL_MAGIC = "vmml" + chr(0x1)
 
 VMM_MAX_RAM_REGIONS = 3  # matches GUEST_MAX_RAM_REGIONS in include/libvmm/guest_ram.h
 VMM_MAX_IRQS = 32
@@ -111,8 +112,12 @@ def _ioport_to_config(ioport: IOPort) -> ConfigStruct:
 @dataclass
 class VmmConfig:
     vmm: ProtectionDomain
+    num_vcpus: int
     ram_regions: list[GuestMemoryRegion] = field(default_factory=list)
     irqs: list[PassthroughIrq] = field(default_factory=list)
+
+    guest_vaddr: int = 0
+    ch_base: int = 0
 
     # DTB guests only.
     dtb: int = 0
@@ -125,14 +130,13 @@ class VmmConfig:
 
     # x86 guests only.
     tsc_bootinfo_mr_hva: int = 0
-    ioports: list[IOPort] = field(default_factory=list)
 
     def to_config_struct(self, target_file: str) -> ConfigStruct:
-        # Checked in __init__ of LibvmmVirtMachine
-        assert self.vmm.vm is not None
-
         fields = {
             "magic": VMM_MAGIC,
+            "guest_vaddr": self.guest_vaddr,
+            "num_vcpus": self.num_vcpus,
+            "ch_base": self.ch_base,
             "num_ram_regions": len(self.ram_regions),
             "ram_regions": [r.to_config() for r in self.ram_regions],
             "dtb_gpa": self.dtb,
@@ -141,16 +145,43 @@ class VmmConfig:
             "dt_devices": [dt_dev.to_config() for dt_dev in self.guest_dt_devices],
             "num_irqs": len(self.irqs),
             "irqs": [i.to_config() for i in self.irqs],
-            "num_vcpus": len(self.vmm.vm.vcpus),
             "gic_dist_gpa": self.gic_dist_gpa,
             "gic_redist_gpa": self.gic_redist_gpa,
             "tsc_bootinfo_mr": self.tsc_bootinfo_mr_hva,
-            "num_ioports": len(self.ioports),
-            "ioports": [_ioport_to_config(io) for io in self.ioports],
         }
         return ConfigStruct(
             fields,
             type_name="vmm_config_t",
             section_name="vmm_config",
+            target_file=target_file,
+        )
+
+
+@dataclass
+class VmmLocalConfig:
+    vmm: ProtectionDomain
+    bsp: int
+    index: int
+
+    guest_vaddr: int = 0
+
+    ioports: list[IOPort] = field(default_factory=list)
+
+    def to_config_struct(self, target_file: str) -> ConfigStruct:
+        # Checked in __init__ of LibvmmVirtMachine
+        assert self.vmm.vm is not None
+
+        fields = {
+            "magic": VMM_LOCAL_MAGIC,
+            "guest_vaddr": self.guest_vaddr,
+            "bsp": self.bsp,
+            "index": self.index,
+            "num_ioports": len(self.ioports),
+            "ioports": [_ioport_to_config(io) for io in self.ioports],
+        }
+        return ConfigStruct(
+            fields,
+            type_name="vmm_local_config_t",
+            section_name="vmm_local_config",
             target_file=target_file,
         )

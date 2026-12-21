@@ -14,8 +14,8 @@
 #include <libvmm/arch/x86_64/ioports.h>
 #include <libvmm/arch/x86_64/fault.h>
 #include <libvmm/arch/x86_64/memory_space.h>
-#include <libvmm/arch/x86_64/guest_time.h>
 #include <sddf/util/util.h>
+#include <sddf/util/si_units.h>
 #include <sddf/timer/client.h>
 
 /* Internal structures for the tables builder function. */
@@ -54,7 +54,7 @@ struct acpi_table_alloc {
 #define PAGE_SIZE_4K 0x1000
 #define ACPI_OEMID "libvmm"
 
-extern guest_t guest;
+extern guest_t *guest;
 
 static uint8_t acpi_table_sum(char *table, int size)
 {
@@ -89,7 +89,7 @@ size_t madt_build(struct madt *madt)
     madt->h.creator_revision = 1;
 
     // @chino revisit for x2APIC
-    size_t num_lapics = guest.num_vcpus;
+    size_t num_lapics = guest->num_vcpus;
     for (size_t i = 0; i < GUEST_MAX_NUM_VCPUS; i++) {
         madt->lapic_entry[i] = (struct madt_lapic) {
             .entry = {
@@ -270,7 +270,7 @@ bool pm_timer_pio_fault_handle(size_t vcpu_id, uint16_t port_offset, size_t qual
         return false;
     }
 
-    uint32_t result = convert_ticks_by_frequency(guest_time_tsc_now(), guest_time_tsc_hz(), ACPI_PMT_FREQ_HZ);
+    uint32_t result = convert_ticks_by_frequency(sddf_timer_time_now(guest->timer_ch), NS_IN_S, ACPI_PMT_FREQ_HZ);
     if (!pio_emulate_read(qualification, vctx, result)) {
         LOG_VMM_ERR("failed to set read operand\n");
         return false;
@@ -304,6 +304,36 @@ bool smi_cmd_pio_fault_handle(size_t vcpu_id, uint16_t port_offset, size_t quali
         pm1_control_reg |= BIT(0);
     } else if (cmd == ACPI_DISABLE) {
         pm1_control_reg |= ~BIT(0);
+    }
+
+    return true;
+}
+
+bool pm_register_pio_handler()
+{
+    if (!fault_register_pio_exception_handler(SMI_CMD_PIO_ADDR, 1, smi_cmd_pio_fault_handle, NULL)) {
+        return false;
+    }
+
+    if (!fault_register_pio_exception_handler(PM1A_EVT_BLK_PIO_ADDR, PM1A_EVT_BLK_PIO_LEN, pm1a_evt_pio_fault_handle,
+                                              NULL)) {
+        return false;
+    }
+
+    if (!fault_register_pio_exception_handler(PM1A_CNT_BLK_PIO_ADDR, PM1A_CNT_BLK_PIO_LEN, pm1a_cnt_pio_fault_handle,
+                                              NULL)) {
+        return false;
+    }
+
+    if (!fault_register_pio_exception_handler(PM_TMR_BLK_PIO_ADDR, PM_TMR_BLK_PIO_LEN, pm_timer_pio_fault_handle,
+                                              NULL)) {
+        return false;
+    }
+
+    // @billn sus, OVMF always think that its running on Xen, which places the ACPI PM timer is at 0xb008
+    // Not sure if this is it's quirk or our fault somewhwere
+    if (!fault_register_pio_exception_handler(0xb008, PM_TMR_BLK_PIO_LEN, pm_timer_pio_fault_handle, NULL)) {
+        return false;
     }
 
     return true;
@@ -360,9 +390,6 @@ size_t fadt_build(struct fadt *fadt, uint64_t dsdt_gpa, uint64_t facs_gpa)
     fadt->SMI_CommandPort = SMI_CMD_PIO_ADDR;
     fadt->AcpiEnable = ACPI_ENABLE;
     fadt->AcpiDisable = ACPI_DISABLE;
-    if (!fault_register_pio_exception_handler(SMI_CMD_PIO_ADDR, 1, smi_cmd_pio_fault_handle, NULL)) {
-        return 0;
-    }
 
     fadt->PM1aEventBlock = PM1A_EVT_BLK_PIO_ADDR;
     fadt->PM1EventLength = PM1A_EVT_BLK_PIO_LEN;
@@ -371,10 +398,6 @@ size_t fadt_build(struct fadt *fadt, uint64_t dsdt_gpa, uint64_t facs_gpa)
     fadt->X_PM1aEventBlock.register_bit_offset = 0;
     fadt->X_PM1aEventBlock.access_size = 2;
     fadt->X_PM1aEventBlock.address = PM1A_EVT_BLK_PIO_ADDR;
-    if (!fault_register_pio_exception_handler(PM1A_EVT_BLK_PIO_ADDR, PM1A_EVT_BLK_PIO_LEN, pm1a_evt_pio_fault_handle,
-                                              NULL)) {
-        return 0;
-    }
 
     fadt->PM1aControlBlock = PM1A_CNT_BLK_PIO_ADDR;
     fadt->PM1ControlLength = PM1A_CNT_BLK_PIO_LEN;
@@ -383,10 +406,6 @@ size_t fadt_build(struct fadt *fadt, uint64_t dsdt_gpa, uint64_t facs_gpa)
     fadt->X_PM1aControlBlock.register_bit_offset = 0;
     fadt->X_PM1aControlBlock.access_size = 2;
     fadt->X_PM1aControlBlock.address = PM1A_CNT_BLK_PIO_ADDR;
-    if (!fault_register_pio_exception_handler(PM1A_CNT_BLK_PIO_ADDR, PM1A_CNT_BLK_PIO_LEN, pm1a_cnt_pio_fault_handle,
-                                              NULL)) {
-        return 0;
-    }
 
     fadt->PMTimerBlock = PM_TMR_BLK_PIO_ADDR;
     fadt->PMTimerLength = PM_TMR_BLK_PIO_LEN;
@@ -395,15 +414,6 @@ size_t fadt_build(struct fadt *fadt, uint64_t dsdt_gpa, uint64_t facs_gpa)
     fadt->X_PMTimerBlock.register_bit_offset = 0;
     fadt->X_PMTimerBlock.access_size = 3;
     fadt->X_PMTimerBlock.address = PM_TMR_BLK_PIO_ADDR;
-    if (!fault_register_pio_exception_handler(PM_TMR_BLK_PIO_ADDR, PM_TMR_BLK_PIO_LEN, pm_timer_pio_fault_handle,
-                                              NULL)) {
-        return 0;
-    }
-    // @billn sus, OVMF always think that its running on Xen, which places the ACPI PM timer is at 0xb008
-    // Not sure if this is it's quirk or our fault somewhwere
-    if (!fault_register_pio_exception_handler(0xb008, PM_TMR_BLK_PIO_LEN, pm_timer_pio_fault_handle, NULL)) {
-        return 0;
-    }
 
     fadt->h.checksum = acpi_compute_checksum((char *)fadt, fadt->h.length);
     assert(acpi_checksum_ok((char *)fadt, fadt->h.length));

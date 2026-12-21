@@ -5,8 +5,8 @@
  * SPDX-License-Identifier: BSD-2-Clause
  */
 #include <microkit.h>
-#include <libvmm/vcpu.h>
 #include <libvmm/util/util.h>
+#include <libvmm/arch/aarch64/vcpu.h>
 #include <libvmm/arch/aarch64/fault.h>
 #include <libvmm/arch/aarch64/vgic/vgic.h>
 #include <libvmm/arch/aarch64/vgic/virq.h>

@@ -21,6 +21,8 @@ One class covers both kinds of guest:
   add_x86_ram, add_x86_flash and the add_passthrough_* methods.
 """
 
+from dataclasses import dataclass
+from itertools import combinations
 from typing import TYPE_CHECKING
 
 from acacia import (
@@ -38,6 +40,7 @@ from acacia import (
     System,
     VirtualMachine,
     build_hook,
+    Channel,
 )
 from acacia.dtb import Arm_GIC
 from acacia.util import require_positive
@@ -53,10 +56,13 @@ from .config import (
     GuestMemoryRegion,
     PassthroughIrq,
     VmmConfig,
+    VmmLocalConfig,
 )
 
 if TYPE_CHECKING:
-    from acacia_sddf import sDDFBlk, sDDFEthernet, sDDFSerial
+    from acacia_sddf import sDDFBlk, sDDFEthernet, sDDFSerial, sDDFTimer
+
+GUEST_T_SIZE = 0x1000
 
 # x86 guest physical memory map. Must match include/libvmm/arch/x86_64/memory_space.h.
 X86_LOW_RAM_START_GPA = 0x0
@@ -84,6 +90,8 @@ class LibvmmVirtMachine(Subsystem):
         guest_dtb: DeviceTreeBlob | None = None,
         *,
         one_to_one_ram: bool = False,
+        vmm_local: list[ProtectionDomain] | None = None,
+        ch_base: int = 0,
     ) -> None:
         """
         :param vmm: VMM PD. Must already own the guest via `vmm.add_vm()`.
@@ -91,42 +99,67 @@ class LibvmmVirtMachine(Subsystem):
         :param one_to_one_ram: Back guest RAM with the physical memory at the
             same address as its GPA. Non-x86 guests only.
         """
-        if vmm.vm is None:
-            raise ValueError(
-                f"VMM PD '{vmm.name}' has no virtual machine, call vmm.add_vm() first"
-            )
         if sdf.arch.is_x86():
+            if vmm.vm is not None:
+                raise ValueError(
+                    f"x86 IO VMM PD '{vmm.name}' has a virtual machine. Virtual Machines can only be added to local VMMs."
+                )
             if guest_dtb is not None:
                 raise ValueError("x86 guests are described by ACPI, not a DTB")
             if one_to_one_ram:
                 raise ValueError(
                     "one_to_one_ram is not supported on x86, use the VT-d IOMMU instead"
                 )
+
+            if vmm_local is None or len(vmm_local) == 0:
+                raise ValueError("x86 guests must have at least one local VMM")
+            num_vcpus = len(vmm_local)
+            if num_vcpus > VMM_MAX_VCPUS:
+                raise ValueError(
+                    f"libvmm supports at most {VMM_MAX_VCPUS} vCPUs per cluster"
+                )
+            for v in vmm_local:
+                self._check_x86_local_vmm(sdf, v)
         else:
+            if vmm.vm is None:
+                raise ValueError(
+                    f"VMM PD '{vmm.name}' has no virtual machine, call vmm.add_vm() first"
+                )
             if guest_dtb is None:
                 raise ValueError("ARM and RISC-V guests need a guest DTB")
 
-        # libvmm uses vCPU IDs as indices on ARM, and always drives vCPU 0 on x86.
-        ids = sorted(v.id for v in vmm.vm.vcpus)
-        if not ids:
-            raise ValueError(f"VM '{vmm.vm.name}' has no vCPUs")
-        if len(ids) > VMM_MAX_VCPUS:
-            raise ValueError(f"libvmm supports at most {VMM_MAX_VCPUS} vCPUs per VM")
-        if sdf.arch.is_x86() and ids != [0]:
-            raise ValueError(
-                f"An x86 VMM drives exactly one vCPU, with ID 0. '{vmm.vm.name}' has {ids}"
-            )
-        if ids != list(range(len(ids))):
-            raise ValueError(
-                f"VM '{vmm.vm.name}' needs vCPU IDs 0 to {len(ids) - 1}, not {ids}"
-            )
+            # libvmm uses vCPU IDs as indices on ARM.
+            ids = sorted(v.id for v in vmm.vm.vcpus)
+            if not ids:
+                raise ValueError(f"VM '{vmm.vm.name}' has no vCPUs")
+            if len(ids) > VMM_MAX_VCPUS:
+                raise ValueError(
+                    f"libvmm supports at most {VMM_MAX_VCPUS} vCPUs per VM"
+                )
+            if ids != list(range(len(ids))):
+                raise ValueError(
+                    f"VM '{vmm.vm.name}' needs vCPU IDs 0 to {len(ids) - 1}, not {ids}"
+                )
+
+            num_vcpus = len(vmm.vm.vcpus or [])
 
         super().__init__(sdf, f"libvmm_{vmm.name}", clients_allowed=False)
 
-        self._vmm = vmm
-        self.guest_dtb = guest_dtb
-        self.config = VmmConfig(vmm)
+        self._vmm: ProtectionDomain = vmm
+        self.vmm_local: list[ProtectionDomain] = vmm_local or []
+        self.guest_dtb: DeviceTreeBlob | None = guest_dtb
+        self.ch_base: int = ch_base
+        self.config: VmmConfig = VmmConfig(vmm, num_vcpus, ch_base=ch_base)
+        self.config_local: list[VmmLocalConfig] = [
+            VmmLocalConfig(v, bsp=i == 0, index=i) for i, v in enumerate(self.vmm_local)
+        ]
         self.gic_vcpu_mr: MemoryRegion | None = None
+
+        self._map_guest_struct()
+
+        # @chino revisit for arm refactor
+        if sdf.arch.is_x86():
+            self._setup_channels(ch_base)
 
         if guest_dtb is not None:
             self._configure_from_guest_dtb(one_to_one_ram)
@@ -140,10 +173,34 @@ class LibvmmVirtMachine(Subsystem):
         return self._vmm
 
     @property
-    def vm(self) -> VirtualMachine:
-        """The guest, i.e. `vmm.vm`."""
-        assert self._vmm.vm is not None
-        return self._vmm.vm
+    def vms(self) -> list[VirtualMachine]:
+        """The list of Microkit virtual machines."""
+        if self.sdf.arch.is_x86():
+            return [vmm.vm for vmm in self.vmm_local if vmm.vm]
+        else:
+            assert self._vmm.vm is not None
+            return [self._vmm.vm]
+
+    # ------------------------------------------------------------------
+    # Guest vCPU
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _check_x86_local_vmm(sdf: System, vmm: ProtectionDomain):
+        """Add a local VMM to the vmm cluster."""
+        if not sdf.arch.is_x86():
+            raise ValueError("add_x86_flash() is x86 only")
+
+        if vmm.vm is None:
+            raise ValueError(
+                f"VMM PD '{vmm.name}' has no virtual machine, call vmm.add_vm() first"
+            )
+
+        vcpus = len(vmm.vm.vcpus)
+        if vcpus != 1:
+            raise ValueError(
+                f"An x86 local VMM drives exactly one vCPU. '{vmm.vm.name}' has {vcpus}"
+            )
 
     # ------------------------------------------------------------------
     # Guest memory
@@ -180,18 +237,22 @@ class LibvmmVirtMachine(Subsystem):
 
         if name is None:
             n = sum(1 for r in self.config.ram_regions if r.kind == kind)
-            name = f"guest_{self.vm.name}_{kind.name.lower()}_{n}"
+            name = f"guest_{self.vmm.name}_{kind.name.lower()}_{n}"
 
         mr = MemoryRegion(self.sdf, name, size, paddr=paddr)
         self._check_gpa_range_free(gpa, mr.size, f"Guest memory '{mr.name}'")
 
-        self.vm.add_map(Map(mr, gpa, "rwx"))
+        for vm in self.vms:
+            vm.add_map(Map(mr, gpa, "rwx"))
 
         if vmm_vaddr is None:
             vmm_map = self.vmm.create_automap(mr, "rw")
         else:
             vmm_map = Map(mr, vmm_vaddr, "rw")
             self.vmm.add_map(vmm_map)
+
+        for v in self.vmm_local:
+            v.add_map(Map(mr, vmm_map.vaddr, "rw"))
 
         region = GuestMemoryRegion(kind, gpa, size, vmm_map)
         self.config.ram_regions.append(region)
@@ -227,13 +288,15 @@ class LibvmmVirtMachine(Subsystem):
         low_size = min(size, low_ram_limit)
         high_size = size - low_size
         self._add_ram(
-            X86_LOW_RAM_START_GPA, low_size, name=f"guest_{self.vm.name}_ram_low"
+            X86_LOW_RAM_START_GPA,
+            low_size,
+            name=f"guest_{self.vmm.name}_ram_low",
         )
         if high_size > 0:
             self._add_ram(
                 X86_HIGH_RAM_START_GPA,
                 high_size,
-                name=f"guest_{self.vm.name}_ram_high",
+                name=f"guest_{self.vmm.name}_ram_high",
             )
 
     def add_x86_flash(self, size: int):
@@ -281,14 +344,16 @@ class LibvmmVirtMachine(Subsystem):
             raise ValueError(f"Passthrough GPA {gpa:#x} is not page aligned")
 
         mr = self._device_mr(base, size, name)
-        for m in self.vm.maps:
-            if m.mr is mr and m.vaddr == gpa:
-                # Another device on the same page already mapped it.
-                return
+        for v in self.vms:
+            for m in v.maps:
+                if m.mr is mr and m.vaddr == gpa:
+                    # Another device on the same page already mapped it.
+                    return
 
         self._check_gpa_range_free(gpa, mr.size, f"Passthrough MMIO '{mr.name}'")
         guest_map = Map(mr, gpa, "rw")
-        self.vm.add_map(guest_map)
+        for v in self.vms:
+            v.add_map(guest_map)
 
     def add_passthrough_irq(self, irq: IRQ, guest_irq: int | None = None):
         """
@@ -313,14 +378,19 @@ class LibvmmVirtMachine(Subsystem):
         require_positive(size, "size arg for add_passthrough_ioport()")
         if not self.sdf.arch.is_x86():
             raise ValueError("add_passthrough_ioport() is x86 only")
-        if len(self.config.ioports) >= VMM_MAX_IOPORTS:
-            raise ValueError(
-                f"libvmm supports at most {VMM_MAX_IOPORTS} passthrough I/O port ranges"
-            )
 
-        ioport = IOPort(addr, size)
-        self.vmm.add_ioport(ioport)
-        self.config.ioports.append(ioport)
+        for v, config in zip(self.vmm_local, self.config_local):
+            if len(config.ioports) >= VMM_MAX_IOPORTS:
+                raise ValueError(
+                    f"libvmm supports at most {VMM_MAX_IOPORTS} passthrough I/O port ranges"
+                )
+
+            ioport = IOPort(addr, size)
+
+            # @chino we can't actually pass through an I/O Port twice
+            v.add_ioport(ioport)
+
+            config.ioports.append(ioport)
 
     def add_passthrough_dt_device(self, node_path: str) -> None:
         """Pass through every MMIO region and IRQ of the device at `node_path` in the host DTB."""
@@ -382,10 +452,44 @@ class LibvmmVirtMachine(Subsystem):
     @build_hook
     def check_guest(self) -> None:
         if not any(r.kind == GuestMemoryKind.RAM for r in self.config.ram_regions):
-            raise SubsystemBuildError(f"{self}: guest '{self.vm.name}' has no RAM")
+            raise SubsystemBuildError(f"{self}: guest '{self.vmm.name}' has no RAM")
 
     def generate_config_structs(self) -> list[ConfigStruct]:
-        return [self.config.to_config_struct(target_file=self.vmm.prog_image)]
+        return [
+            self.config.to_config_struct(target_file=self.vmm.prog_image),
+            *[
+                struct
+                for v, config in zip(self.vmm_local, self.config_local)
+                for struct in [
+                    self.config.to_config_struct(target_file=v.prog_image),
+                    config.to_config_struct(target_file=v.prog_image),
+                ]
+            ],
+        ]
+
+    # ------------------------------------------------------------------
+    # Setting shared structures
+    # ------------------------------------------------------------------
+
+    def _map_guest_struct(self) -> None:
+        name = f"guest_{self.vmm.name}_guest_t"
+        mr = MemoryRegion(self.sdf, name, GUEST_T_SIZE)
+
+        vmm_map = self.vmm.create_automap(mr, "rw")
+        self.config.guest_vaddr = vmm_map.vaddr
+
+        for i, v in enumerate(self.vmm_local):
+            vmm_local_map = v.create_automap(mr, "rw")
+            self.config_local[i].guest_vaddr = vmm_local_map.vaddr
+
+    def _setup_channels(self, ch_base: int) -> None:
+        pds = [self.vmm, *self.vmm_local]
+        for (i, pd_i), (j, pd_j) in combinations(enumerate(pds), 2):
+            Channel(
+                self.sdf,
+                Channel.End(pd_i, can_notify=True, ch_id=self.ch_base + j),
+                Channel.End(pd_j, can_notify=True, ch_id=self.ch_base + i),
+            )
 
     # ------------------------------------------------------------------
     # Setting up a x86 guest
@@ -450,7 +554,7 @@ class LibvmmVirtMachine(Subsystem):
         assert self.guest_dtb is not None
         memory = self.guest_dtb.get_memory()
         if not memory:
-            raise ValueError(f"Guest DTB for '{self.vm.name}' has no memory node")
+            raise ValueError(f"Guest DTB for '{self.vmm.name}' has no memory node")
         for gpa, size in memory:
             # The VMM sees guest RAM at vaddr == GPA, as the hand-written ARM VMMs did.
             self._add_ram(
@@ -468,11 +572,11 @@ class LibvmmVirtMachine(Subsystem):
         guest_gic = Arm_GIC.create(arch, self.guest_dtb)
         if len(guest_gic.redists) > 1:
             raise ValueError(
-                f"Guest DTB for '{self.vm.name}': libvmm supports only one GICR region"
+                f"Guest DTB for '{self.vmm.name}': libvmm supports only one GICR region"
             )
         if guest_gic.redist_stride is not None and guest_gic.redist_stride != 0:
             raise ValueError(
-                f"Guest DTB for '{self.vm.name}': libvmm assume that GICR stride is zero for GICv3!"
+                f"Guest DTB for '{self.vmm.name}': libvmm assume that GICR stride is zero for GICv3!"
             )
 
         self.config.gic_dist_gpa = guest_gic.dist.paddr
@@ -504,7 +608,8 @@ class LibvmmVirtMachine(Subsystem):
         self.gic_vcpu_mr = mr
         assert guest_gic.cpu is not None
         self._check_gpa_range_free(guest_gic.cpu.paddr, mr.size, "GIC CPU interface")
-        self.vm.add_map(Map(mr, guest_gic.cpu.paddr, "rw"))
+        # @chino revisit for arm refactor
+        self.vmm.add_map(Map(mr, guest_gic.cpu.paddr, "rw"))
 
     def _place_initrd_and_dtb(self, initrd: tuple[int, int], dtb_size: int) -> None:
         """
@@ -515,14 +620,14 @@ class LibvmmVirtMachine(Subsystem):
         region = self._ram_region_containing(start, size)
         if region is None:
             raise ValueError(
-                f"initrd [{start:#x}, +{size:#x}) is not inside guest RAM of '{self.vm.name}'"
+                f"initrd [{start:#x}, +{size:#x}) is not inside guest RAM of '{self.vmm.name}'"
             )
         self.config.initrd = start
 
         dtb_gpa = _find_dtb_gpa(self.sdf.arch, region, dtb_size, initrd)
         if dtb_gpa is None:
             raise ValueError(
-                f"No room for a {dtb_size:#x} byte DTB in guest RAM of '{self.vm.name}'"
+                f"No room for a {dtb_size:#x} byte DTB in guest RAM of '{self.vmm.name}'"
             )
         self.config.dtb = dtb_gpa
 
@@ -533,12 +638,13 @@ class LibvmmVirtMachine(Subsystem):
     def _check_gpa_range_free(self, gpa: int, size: int, what: str) -> None:
         """Raise if anything already claims part of [gpa, gpa + size) in the guest."""
         end = gpa + size
-        for m in self.vm.maps:
-            if _overlaps(gpa, end, m.vaddr, m.end_vaddr):
-                raise ValueError(
-                    f"{what} at [{gpa:#x}, {end:#x}) overlaps '{m.mr.name}' "
-                    f"at [{m.vaddr:#x}, {m.end_vaddr:#x})"
-                )
+        for v in self.vms:
+            for m in v.maps:
+                if _overlaps(gpa, end, m.vaddr, m.end_vaddr):
+                    raise ValueError(
+                        f"{what} at [{gpa:#x}, {end:#x}) overlaps '{m.mr.name}' "
+                        f"at [{m.vaddr:#x}, {m.end_vaddr:#x})"
+                    )
         for d in self.config.guest_dt_devices:
             if _overlaps(gpa, end, d.gpa_base, d.gpa_end):
                 raise ValueError(
@@ -548,18 +654,19 @@ class LibvmmVirtMachine(Subsystem):
 
     def _device_mr(self, paddr: int, size: int, name: str | None) -> MemoryRegion:
         """The uncached MR for [paddr, paddr + size), created if it doesn't exist yet."""
-        for existing_map in self.vm.maps:
-            mr = existing_map.mr
-            if mr.paddr is None or not _overlaps(
-                paddr, paddr + size, mr.paddr, mr.paddr + mr.size
-            ):
-                continue
-            if mr.paddr == paddr and mr.size >= size and not mr.cached:
-                return mr
+        for v in self.vms:
+            for existing_map in v.maps:
+                mr = existing_map.mr
+                if mr.paddr is None or not _overlaps(
+                    paddr, paddr + size, mr.paddr, mr.paddr + mr.size
+                ):
+                    continue
+                if mr.paddr == paddr and mr.size >= size and not mr.cached:
+                    return mr
             raise ValueError(f"Device MMIO [{paddr:#x}, +{size:#x}) overlaps {mr}")
         return MemoryRegion(
             self.sdf,
-            name or f"{self.vm.name}_mmio_{paddr:x}",
+            name or f"{self.vmm.name}_mmio_{paddr:x}",
             size,
             paddr=paddr,
             cached=False,
