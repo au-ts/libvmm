@@ -92,8 +92,11 @@ $(SYSTEM_FILE): $(METAPROGRAM) $(IMAGES) $(DTB) $(CLIENT_DTB)
 	PYTHONPATH=$(SDDF):$(LIBVMM):$$PYTHONPATH $(PYTHON) $(METAPROGRAM) --sddf $(SDDF) --board $(MICROKIT_BOARD) --dtb $(DTB) --client-dtb $(CLIENT_DTB) --output . --sdf $(SYSTEM_FILE) $(PARTITION_ARG)
 endif
 
-ifeq ($(MICROKIT_BOARD), maaxboard)
+ifneq ($(ARCH),x86_64)
 	$(OBJCOPY) --update-section .device_resources=timer_driver_device_resources.data timer_driver.elf
+	$(OBJCOPY) --update-section .timer_client_config=client_vmm_timer_client_config.data client_vmm.elf
+endif
+ifeq ($(MICROKIT_BOARD), maaxboard)
 	$(OBJCOPY) --update-section .timer_client_config=blk_driver_timer_client_config.data blk_driver.elf
 endif
 	$(OBJCOPY) --update-section .device_resources=blk_driver_device_resources.data blk_driver.elf

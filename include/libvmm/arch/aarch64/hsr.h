@@ -16,6 +16,10 @@
 #define HSR_SYNDROME_WIDTH(x)      (((x) >> 22) & 0x3)
 #define HSR_SYNDROME_RT(x)         (((x) >> 16) & 0x1f)
 
+/* WFx instruction syndrome: which of WFI, WFE, WFIT or WFET trapped */
+#define HSR_WFx_TI_MASK            (0x3)
+#define HSR_WFx_TI_WFI             (0x0)
+
 /* HSR Exception Value */
 #define HSR_UNKNOWN_EXCEPTION       (0x0)
 #define HSR_WFx_EXCEPTION           (0x1)

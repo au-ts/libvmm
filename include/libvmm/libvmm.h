@@ -26,6 +26,7 @@
 #include <libvmm/arch/aarch64/linux.h>
 #include <libvmm/arch/aarch64/fault.h>
 #include <libvmm/arch/aarch64/smc.h>
+#include <libvmm/arch/aarch64/idle.h>
 #elif defined(CONFIG_ARCH_X86)
 #include <libvmm/arch/x86_64/linux.h>
 #include <libvmm/arch/x86_64/fault.h>

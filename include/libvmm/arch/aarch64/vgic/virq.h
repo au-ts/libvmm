@@ -11,6 +11,7 @@
 #include <stdbool.h>
 #include <libvmm/guest.h>
 #include <libvmm/util/util.h>
+#include <libvmm/arch/aarch64/idle.h>
 
 /* The ARM GIC architecture defines 16 SGIs (0 - 7 is recommended for non-secure
  * state, 8 - 15 for secure state), 16 PPIs (interrupt 16 - 31) and 988 SPIs
@@ -230,6 +231,7 @@ static inline bool vgic_vcpu_load_list_reg(vgic_t *vgic, size_t vcpu_id, int idx
 
     microkit_vcpu_arm_inject_irq(vcpu_id, virq->virq, 0, group, idx);
     vgic_vcpu->lr_shadow[idx] = *virq;
+    vcpu_idle_wake(vcpu_id);
 
     return true;
 }
