@@ -82,7 +82,24 @@ bool guest_init(arch_guest_init_t init_args);
 #if defined(CONFIG_ARCH_AARCH64)
 bool guest_start(uintptr_t kernel_pc, uintptr_t dtb, uintptr_t initrd);
 void guest_stop();
-bool guest_restart(uintptr_t guest_ram_vaddr, size_t guest_ram_size);
+
+/*
+ * Boots the guest again after a reset: loads its images and calls
+ * guest_start(). Returns whether it succeeded.
+ */
+typedef bool (*guest_restart_fn_t)(void);
+
+/*
+ * Lets the guest restart, by itself (PSCI SYSTEM_RESET) or through
+ * guest_restart(). Without a handler, the guest cannot restart.
+ */
+void guest_register_restart_handler(guest_restart_fn_t handler);
+
+/*
+ * Stops every vCPU, clears guest RAM, resets the vCPUs and the vGIC, keeping
+ * registered vIRQs, and calls the restart handler.
+ */
+bool guest_restart(void);
 #elif defined(CONFIG_ARCH_X86_64)
 bool guest_paging_on(void);
 bool guest_in_64_bits(void);

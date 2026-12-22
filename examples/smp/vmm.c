@@ -64,6 +64,23 @@ extern char _guest_initrd_image_end[];
 /* Microkit will set this variable to the start of the guest RAM memory region. */
 uintptr_t guest_ram_vaddr;
 
+/* Load the guest's images and start it, at first and on each restart. */
+static bool guest_boot(void)
+{
+    size_t kernel_size = _guest_kernel_image_end - _guest_kernel_image;
+    size_t dtb_size = _guest_dtb_image_end - _guest_dtb_image;
+    size_t initrd_size = _guest_initrd_image_end - _guest_initrd_image;
+    uintptr_t kernel_pc = linux_setup_images((uintptr_t)_guest_kernel_image, kernel_size, (uintptr_t)_guest_dtb_image,
+                                             GUEST_DTB_GPA, dtb_size, (uintptr_t)_guest_initrd_image,
+                                             GUEST_INIT_RAM_DISK_GPA, initrd_size);
+    if (!kernel_pc) {
+        LOG_VMM_ERR("Failed to initialise guest images\n");
+        return false;
+    }
+
+    return guest_start(kernel_pc, GUEST_DTB_GPA, GUEST_INIT_RAM_DISK_GPA);
+}
+
 void init(void)
 {
     /* Initialise the VMM, the VCPU(s), and start the guest */
@@ -84,25 +101,14 @@ void init(void)
         return;
     }
 
-    /* Place all the binaries in the right locations before starting the guest */
-    size_t kernel_size = _guest_kernel_image_end - _guest_kernel_image;
-    size_t dtb_size = _guest_dtb_image_end - _guest_dtb_image;
-    size_t initrd_size = _guest_initrd_image_end - _guest_initrd_image;
-    uintptr_t kernel_pc = linux_setup_images((uintptr_t)_guest_kernel_image, kernel_size, (uintptr_t)_guest_dtb_image,
-                                             GUEST_DTB_GPA, dtb_size, (uintptr_t)_guest_initrd_image,
-                                             GUEST_INIT_RAM_DISK_GPA, initrd_size);
-    if (!kernel_pc) {
-        LOG_VMM_ERR("Failed to initialise guest images\n");
-        return;
-    }
-
     if (!virq_register_passthrough(ARM_GIC_IRQ_ROUTE(GUEST_BOOT_VCPU_ID, SERIAL_IRQ), SERIAL_IRQ_CH)) {
         LOG_VMM_ERR("Failed to passthrough serial IRQ\n");
         return;
     }
 
-    /* Finally start the guest */
-    guest_start(kernel_pc, GUEST_DTB_GPA, GUEST_INIT_RAM_DISK_GPA);
+    /* Let the guest reboot, then start it */
+    guest_register_restart_handler(guest_boot);
+    guest_boot();
 }
 
 void notified(microkit_channel ch)

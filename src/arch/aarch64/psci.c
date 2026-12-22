@@ -105,25 +105,17 @@ bool handle_psci(size_t vcpu_id, seL4_UserContext *regs, uint64_t fn_number, uin
         // @ivanv: seems weird that we just return nothing here.
         smc_set_return_value(regs, PSCI_NOT_SUPPORTED);
         break;
-    case PSCI_SYSTEM_RESET: {
-        // @refactor come back to
-        // bool success = guest_restart();
-        // if (!success) {
-        //     LOG_VMM_ERR("Failed to restart guest\n");
-        //     smc_set_return_value(regs, PSCI_INTERNAL_FAILURE);
-        // } else {
-
-        //      * If we've successfully restarted the guest, all we want to do
-        //      * is reply to the fault that caused us to handle the PSCI call
-        //      * so that the guest can continue executing. We do not need to
-        //      * advance the vCPU program counter as we typically do when
-        //      * handling a fault since the correct PC has been set when we
-        //      * call guest_restart().
-
-        //     return true;
-        // }
+    case PSCI_SYSTEM_RESET:
+        if (guest_restart()) {
+            /*
+             * The guest has started again from its entry point. Replying to
+             * this fault does nothing, since restarting stopped this vCPU.
+             */
+            return true;
+        }
+        /* SYSTEM_RESET does not return on success, so the guest sees the failure. */
+        LOG_VMM_ERR("Failed to restart guest\n");
         break;
-    }
     case PSCI_SYSTEM_OFF:
         // @refactor, is it guaranteed that the CPU that does the vCPU request
         // is the boot vcpu?
